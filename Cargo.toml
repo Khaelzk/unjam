@@ -10,15 +10,20 @@ winresource = "0.1"
 
 [dependencies]
 base64 = "0.23"
+bytes = "1"
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "system_fonts"] }
 egui_system_font_provider = "0.38"
 egui_extras = { version = "0.38", default-features = false, features = ["svg"] }
 chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 getrandom = "0.4"
+http = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+librespot-core = { version = "0.8", default-features = false, features = ["native-tls"] }
+librespot-protocol = { version = "0.8", default-features = false }
 # Sem o `shellexecute`, cada link abriria um PowerShell escondido, e o antivírus desconfia disso.
 open = { version = "5", features = ["shellexecute-on-windows"] }
+protobuf = "3"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json", "query", "form"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

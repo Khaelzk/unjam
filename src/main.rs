@@ -14,6 +14,7 @@ mod instalar;
 mod janela;
 mod midia;
 mod nucleo;
+mod ouvindo;
 mod preferencias;
 mod programa;
 mod registro;
