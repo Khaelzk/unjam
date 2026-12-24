@@ -25,6 +25,10 @@ const APOS_ERRO: Duration = Duration::from_secs(3);
 /// Recém-ligado, o player demora um pouco a existir para o Spotify.
 const PROCURAS: u32 = 8;
 const ENTRE_PROCURAS: Duration = Duration::from_secs(1);
+/// Quantas vezes pedir a música de volta, e quanto esperar ela chegar a cada pedido.
+const PUXADAS: u32 = 3;
+const LIMITE_PUXAR: Duration = Duration::from_secs(2);
+const ENTRE_OLHADAS: Duration = Duration::from_millis(100);
 const ENTRE_NOMES: Duration = Duration::from_secs(10);
 const ESTE_PC: &str = "Este PC";
 
@@ -539,19 +543,44 @@ impl Nucleo {
         Ok(ele.map(|a| a.id))
     }
 
-    /// Traz para o Unjam a música que está em outro aparelho.
+    /// Traz para o Unjam a música que está em outro aparelho, e espera ela chegar.
     pub(super) async fn puxar_musica(&self, s: &Soloist) -> Result<(), Erro> {
         let puxa = async {
-            let id = self.unjam_no_spotify().await?.or_else(|| s.aparelho());
-            if let Some(id) = id {
-                match self.spotify.transferir(&id).await {
-                    Err(Erro::Api { status: 404, .. }) => {}
-                    outra => return outra,
+            let mut resposta = Ok(());
+            for _ in 0..PUXADAS {
+                resposta = self.pedir_de_volta(s).await;
+                if self.musica_chegou().await {
+                    return Ok(());
                 }
             }
-            s.mandar("activate", json!({})).await
+            resposta
         };
         self.comandar("trazer a música para o Unjam", puxa).await
+    }
+
+    /// Pela internet ou, se o Spotify falhar, com o próprio player assumindo a música.
+    async fn pedir_de_volta(&self, s: &Soloist) -> Result<(), Erro> {
+        let pela_internet = async {
+            let id = self.unjam_no_spotify().await?.or_else(|| s.aparelho());
+            let sumido = || Erro::Programa("o player do Unjam ainda não aparece".into());
+            self.spotify.transferir(&id.ok_or_else(sumido)?).await
+        };
+        let Err(falha) = pela_internet.await else {
+            return Ok(());
+        };
+        let junto = |e| Erro::Programa(format!("{e}. Pela internet: {falha}"));
+        s.mandar("activate", json!({})).await.map_err(junto)
+    }
+
+    async fn musica_chegou(&self) -> bool {
+        let desde = Instant::now();
+        while !self.quadro().sozinho.som.ativo {
+            if desde.elapsed() > LIMITE_PUXAR {
+                return false;
+            }
+            sleep(ENTRE_OLHADAS).await;
+        }
+        true
     }
 
     pub(super) async fn repetir_sozinho(&self, s: &Soloist, r: Repetir) -> Result<(), Erro> {
