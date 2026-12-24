@@ -7,6 +7,7 @@ use eframe::egui::{
     epaint::{RectShape, Vertex},
     pos2,
 };
+use image::RgbaImage;
 use std::collections::HashMap;
 use std::f32::consts::TAU;
 use std::sync::{Arc, Mutex};
@@ -19,11 +20,15 @@ const GRANDE: u32 = 360;
 const DE_UMA_VEZ: usize = 8;
 /// Acima disto, as que não aparecem há um tempo são descartadas.
 const MUITAS: usize = 350;
+/// Os painéis flutuantes só mostram a da música atual, e menor.
+const DOS_PAINEIS: (u32, usize) = (180, 6);
 const ESQUECE_APOS: f64 = 20.0;
 
 struct Pronta {
     textura: TextureHandle,
     cor: Color32,
+    /// Só da grande: embaçada e muito embaçada.
+    borroes: Option<[TextureHandle; 2]>,
 }
 
 enum Situacao {
@@ -46,16 +51,29 @@ pub struct Capas {
     tarefas: Handle,
     ctx: Context,
     nucleo: Arc<Nucleo>,
+    grande: u32,
+    muitas: usize,
 }
 
 impl Capas {
     pub fn nova(ctx: Context, tarefas: Handle, nucleo: Arc<Nucleo>) -> Capas {
         Capas {
+            grande: GRANDE,
+            muitas: MUITAS,
             mapa: Arc::default(),
             vez: Arc::new(Semaphore::new(DE_UMA_VEZ)),
             tarefas,
             ctx,
             nucleo,
+        }
+    }
+
+    pub fn dos_paineis(ctx: Context, tarefas: Handle, nucleo: Arc<Nucleo>) -> Capas {
+        let (grande, muitas) = DOS_PAINEIS;
+        Capas {
+            grande,
+            muitas,
+            ..Capas::nova(ctx, tarefas, nucleo)
         }
     }
 
@@ -69,6 +87,27 @@ impl Capas {
         nome: &str,
         zoom: f32,
     ) {
+        let metade = Vec2::splat(0.5 / zoom.max(1.0));
+        let parte = Rect::from_center_size(pos2(0.5, 0.5), metade * 2.0);
+        self.parte(p, onde, raio, url, nome, parte);
+    }
+
+    /// Num espaço que não é quadrado, a parte do meio dela.
+    pub fn cortada(&self, p: &Painter, onde: Rect, raio: f32, url: Option<&str>, nome: &str) {
+        let parte = onde.size() / onde.width().max(onde.height());
+        let parte = Rect::from_center_size(pos2(0.5, 0.5), parte);
+        self.parte(p, onde, raio, url, nome, parte);
+    }
+
+    fn parte(
+        &self,
+        p: &Painter,
+        onde: Rect,
+        raio: f32,
+        url: Option<&str>,
+        nome: &str,
+        parte: Rect,
+    ) {
         if !p.clip_rect().intersects(onde) {
             return;
         }
@@ -76,7 +115,7 @@ impl Capas {
         if forca < 1.0 {
             p.rect_filled(onde, raio, tema::cores().sem_capa);
             let letra = nome.trim().chars().next().unwrap_or('–').to_uppercase();
-            let fonte = tema::forte(onde.width() * 0.36);
+            let fonte = tema::forte(onde.height() * 0.36);
             let meio = Align2::CENTER_CENTER;
             p.text(
                 onde.center(),
@@ -87,8 +126,6 @@ impl Capas {
             );
         }
         if let Some(textura) = textura {
-            let metade = Vec2::splat(0.5 / zoom.max(1.0));
-            let parte = Rect::from_center_size(pos2(0.5, 0.5), metade * 2.0);
             let tinta = Color32::WHITE.gamma_multiply(forca);
             p.add(RectShape::filled(onde, raio, tinta).with_texture(textura.id(), parte));
         }
@@ -155,6 +192,16 @@ impl Capas {
         }
     }
 
+    /// A capa embaçada, e muito embaçada, para ficar atrás dos painéis.
+    pub fn borroes(&self, url: &str) -> Option<[TextureHandle; 2]> {
+        let _ = self.pegar(url, true, self.ctx.input(|i| i.time))?;
+        let mapa = self.mapa.lock().unwrap_or_else(|e| e.into_inner());
+        match &mapa.get(&(url.to_owned(), true))?.situacao {
+            Situacao::Pronta(p) => p.borroes.clone(),
+            _ => None,
+        }
+    }
+
     fn pegar(&self, url: &str, grande: bool, agora: f64) -> Option<(TextureHandle, f64)> {
         let mut mapa = self.mapa.lock().unwrap_or_else(|e| e.into_inner());
         let chave = (url.to_owned(), grande);
@@ -167,7 +214,7 @@ impl Capas {
                 _ => None,
             };
         }
-        if mapa.len() > MUITAS {
+        if mapa.len() > self.muitas {
             mapa.retain(|_, c| agora - c.usada_em < ESQUECE_APOS);
         }
         let nova = Capa {
@@ -184,20 +231,22 @@ impl Capas {
     fn baixar(&self, chave: Chave) {
         let nucleo = self.nucleo.clone();
         let (mapa, vez, ctx) = (self.mapa.clone(), self.vez.clone(), self.ctx.clone());
+        let lado = if chave.1 { self.grande } else { PEQUENA };
         self.tarefas.spawn(async move {
             let _vez = vez.acquire().await;
-            let lado = if chave.1 { GRANDE } else { PEQUENA };
             let pronta = match nucleo.spotify.baixar(&chave.0).await {
                 Ok(bytes) => {
-                    let abrir = move || abrir(&bytes, lado);
+                    let abrir = move || abrir(&bytes, lado, chave.1);
                     tokio::task::spawn_blocking(abrir).await.ok().flatten()
                 }
                 Err(_) => None,
             };
             let situacao = match pronta {
-                Some((imagem, cor)) => Situacao::Pronta(Pronta {
+                Some((imagem, cor, borroes)) => Situacao::Pronta(Pronta {
                     textura: ctx.load_texture("capa", imagem, NITIDA),
                     cor,
+                    borroes: borroes
+                        .map(|b| b.map(|b| ctx.load_texture("borrão", b, TextureOptions::LINEAR))),
                 }),
                 None => Situacao::Falhou,
             };
@@ -216,19 +265,29 @@ pub const NITIDA: TextureOptions = TextureOptions {
     ..TextureOptions::LINEAR
 };
 
-fn abrir(bytes: &[u8], lado: u32) -> Option<(ColorImage, Color32)> {
+type Aberta = (ColorImage, Color32, Option<[ColorImage; 2]>);
+
+fn abrir(bytes: &[u8], lado: u32, com_borroes: bool) -> Option<Aberta> {
     let imagem = image::load_from_memory(bytes).ok()?;
     let lado = lado.min(imagem.width().max(imagem.height()));
     let imagem = imagem.resize_to_fill(lado, lado, image::imageops::FilterType::Triangle);
     let imagem = imagem.to_rgba8();
     let amostra = image::imageops::thumbnail(&imagem, 16, 16);
     let cor = cor_dominante(amostra.pixels().map(|p| [p[0], p[1], p[2]]));
-    let tamanho = [lado as usize, lado as usize];
-    Some((
-        ColorImage::from_rgba_unmultiplied(tamanho, &imagem),
-        escurecer(cor),
-    ))
+    let quadrada = |imagem: &RgbaImage| {
+        ColorImage::from_rgba_unmultiplied([imagem.width() as usize; 2], imagem)
+    };
+    let borroes = com_borroes.then(|| {
+        BORROES.map(|(lado, forca)| {
+            let pequena = image::imageops::thumbnail(&imagem, lado, lado);
+            quadrada(&image::imageops::blur(&pequena, forca))
+        })
+    });
+    Some((quadrada(&imagem), escurecer(cor), borroes))
 }
+
+/// O lado e o quanto se embaça cada borrão. Pequenos assim, são esticados sem ninguém notar.
+const BORROES: [(u32, f32); 2] = [(48, 2.2), (16, 3.4)];
 
 /// A família de cor mais presente. A média de todas daria sempre um marrom.
 fn cor_dominante(pixels: impl Iterator<Item = [u8; 3]>) -> [f32; 3] {
