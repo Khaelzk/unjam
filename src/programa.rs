@@ -2,7 +2,7 @@
 //! tirar músicas da fila, dizer quais foram pedidas e cuidar da Jam.
 use crate::erro::Erro;
 use crate::registro::{Registro, Tipo};
-use crate::spotify::Faixa;
+use crate::spotify::{Faixa, Spotify};
 use futures_util::future::join_all;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -149,12 +149,25 @@ struct Aparelhos {
 #[derive(Deserialize)]
 struct Vizinho {
     #[serde(default)]
+    device_id: String,
+    #[serde(default)]
     name: String,
     #[serde(default)]
     is_active: bool,
     /// É o próprio Spotify deste PC.
     #[serde(default)]
     is_self: bool,
+}
+
+async fn pedir_pela_internet(spotify: &Spotify, v: &Vizinho) -> Result<(), Erro> {
+    let aparelhos = spotify.aparelhos().await?;
+    let mesmo_id = aparelhos.iter().find(|a| a.id == v.device_id);
+    let mesmo_nome = || aparelhos.iter().find(|a| a.computador && a.nome == v.name);
+    let Some(aparelho) = mesmo_id.or_else(mesmo_nome) else {
+        let texto = "o Spotify deste PC ainda não aparece";
+        return Err(Erro::Programa(texto.into()));
+    };
+    spotify.transferir(&aparelho.id).await
 }
 
 fn caminho_padrao() -> PathBuf {
@@ -320,8 +333,27 @@ impl Programa {
         Ok(aparelhos.devices)
     }
 
+    /// Pede para a música ir para `v`. Pela internet, quando dá: pedido direto, o Spotify deste PC
+    /// às vezes responde só "client unknown error".
+    async fn pedir_musica(&self, v: &Vizinho, internet: Option<&Spotify>) -> Result<(), Erro> {
+        let args = ["devices", "transfer", &v.name];
+        let direto = self.rodar(&args);
+        let Some(spotify) = internet else {
+            return direto.await.map(drop);
+        };
+        let Err(falha) = pedir_pela_internet(spotify, v).await else {
+            return Ok(());
+        };
+        let junto = |e| Erro::Programa(format!("{e}. Pela internet: {falha}"));
+        direto.await.map(drop).map_err(junto)
+    }
+
     /// Passa a música para o aparelho que `serve`, e espera ele assumir.
-    async fn passar_para(&self, serve: impl Fn(&Vizinho) -> bool) -> Result<(), Erro> {
+    async fn passar_para(
+        &self,
+        serve: impl Fn(&Vizinho) -> bool,
+        internet: Option<&Spotify>,
+    ) -> Result<(), Erro> {
         let desde = Instant::now();
         let mut pedido_em: Option<Instant> = None;
         loop {
@@ -332,7 +364,7 @@ impl Programa {
                 }
                 match pedido_em {
                     None => {
-                        self.rodar(&["devices", "transfer", &v.name]).await?;
+                        self.pedir_musica(v, internet).await?;
                         pedido_em = Some(Instant::now());
                     }
                     Some(quando) if quando.elapsed() > LIMITE_ATIVAR => return Ok(()),
@@ -348,13 +380,13 @@ impl Programa {
     }
 
     /// Passa a música para o Spotify deste PC.
-    pub async fn assumir(&self) -> Result<(), Erro> {
-        self.passar_para(|v| v.is_self).await
+    pub async fn assumir(&self, spotify: &Spotify) -> Result<(), Erro> {
+        self.passar_para(|v| v.is_self, Some(spotify)).await
     }
 
     /// Passa a música para um aparelho pelo nome. Se ele ainda não tem conta, recebe esta.
     pub async fn entregar_a(&self, nome: &str) -> Result<(), Erro> {
-        self.passar_para(|v| v.name == nome).await
+        self.passar_para(|v| v.name == nome, None).await
     }
 
     /// Cria uma Jam e espera ela existir.

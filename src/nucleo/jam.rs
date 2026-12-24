@@ -129,7 +129,7 @@ impl Nucleo {
             None => {
                 if sozinho.is_some() && self.quadro().tocando.is_some() {
                     etapa.mudar("Passando a música para o Spotify…");
-                    let passa = self.programa.assumir();
+                    let passa = self.programa.assumir(&self.spotify);
                     self.comandar("passar a música para o Spotify", passa)
                         .await?;
                 }
