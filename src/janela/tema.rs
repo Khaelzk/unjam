@@ -2,6 +2,7 @@
 use super::paletas::{self, PALETAS, Paleta};
 use crate::preferencias::Preferencias;
 use eframe::egui::ecolor::{hsv_from_rgb, rgb_from_hsv};
+use eframe::egui::epaint::RectShape;
 use eframe::egui::epaint::text::{FontTweak, VariationCoords};
 use eframe::egui::{
     Align2, Color32, ColorImage, Context, CornerRadius, CursorIcon, FontData, FontDefinitions,
@@ -799,6 +800,41 @@ pub fn degrade(p: &Painter, onde: Rect, de: Color32, ate: Color32) {
     malha.add_triangle(0, 1, 2);
     malha.add_triangle(0, 2, 3);
     p.add(Shape::mesh(malha));
+}
+
+/// Escurece de cima para baixo, acompanhando os cantos redondos. `forca` é o quanto, no pé.
+pub fn sombrear(p: &Painter, onde: Rect, raio: impl Into<CornerRadius>, forca: f32) {
+    const PASSOS: usize = 64;
+    let (ctx, guardada) = (p.ctx(), Id::unique("sombra"));
+    let textura = ctx.data(|d| d.get_temp::<TextureHandle>(guardada));
+    let textura = textura.unwrap_or_else(|| {
+        let passo = |i: usize| (i as f32 / (PASSOS - 1) as f32).powf(1.6);
+        let sombra = (0..PASSOS).map(|i| Color32::from_black_alpha((passo(i) * 255.0) as u8));
+        let sombra = ColorImage::new([1, PASSOS], sombra.collect());
+        let textura = ctx.load_texture("sombra", sombra, TextureOptions::LINEAR);
+        ctx.data_mut(|d| d.insert_temp(guardada, textura.clone()));
+        textura
+    });
+    let tudo = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+    let tinta = Color32::WHITE.gamma_multiply(forca);
+    p.add(RectShape::filled(onde, raio, tinta).with_texture(textura.id(), tudo));
+}
+
+/// Sempre a mesma para o mesmo nome. Os amarelos ficam de fora.
+pub fn cor_do_nome(nome: &str) -> Color32 {
+    let soma = nome.trim().bytes().fold(0x811c_9dc5_u32, |soma, letra| {
+        (soma ^ u32::from(letra)).wrapping_mul(0x0100_0193)
+    });
+    let matiz = 0.24 + 0.84 * (soma >> 8) as f32 / 0x00ff_ffff as f32;
+    de_hsv((matiz.fract(), 0.55, 0.58))
+}
+
+/// A capa de uma playlist que ainda não tem foto. A cor vem do nome dela.
+pub fn capa_sem_foto(p: &Painter, onde: Rect, raio: f32, cor: Color32) {
+    p.rect_filled(onde, raio, cor);
+    sombrear(p, onde, raio, 0.45);
+    let desenho = Rect::from_center_size(onde.center(), onde.size() * 0.42);
+    icone(p, desenho, Icone::Musica, Color32::from_white_alpha(235));
 }
 
 /// Folga entre as opções de um menu; o padrão da biblioteca é apertado demais para o mouse.

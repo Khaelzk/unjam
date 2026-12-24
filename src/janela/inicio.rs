@@ -119,6 +119,9 @@ impl Tela {
         let capa = Rect::from_min_size(espaco.min + Vec2::splat(FOLGA_ATALHO), Vec2::splat(lado));
         let raio = tema::raio_capa(lado);
         match playlist {
+            Some(x) if x.capa.is_none() => {
+                tema::capa_sem_foto(p, capa, raio, tema::cor_do_nome(&x.nome));
+            }
             Some(x) => {
                 let zoom = 1.0 + 0.06 * realce;
                 self.capas

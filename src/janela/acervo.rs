@@ -201,6 +201,11 @@ impl Vista {
         }
     }
 
+    /// Uma playlist nova só ganha capa quando tem músicas.
+    fn sem_foto(&self) -> bool {
+        self.capa.is_none() && matches!(self.abas[0].fonte, Fonte::Playlist(_))
+    }
+
     fn cor(&self) -> Color32 {
         match self.icone {
             Icone::Casa | Icone::Paineis => tema::cores()
@@ -210,6 +215,9 @@ impl Vista {
             Icone::MaisOuvidas => Color32::from_rgb(0x29, 0x45, 0x54),
             Icone::Recentes => Color32::from_rgb(0x3c, 0x50, 0x40),
             Icone::Discos => Color32::from_rgb(0x55, 0x3a, 0x3e),
+            _ if self.sem_foto() => {
+                tema::cor_do_nome(&self.titulo).lerp_to_gamma(Color32::BLACK, 0.25)
+            }
             _ => COR_NEUTRA,
         }
     }
@@ -1060,6 +1068,8 @@ impl Tela {
                 .desenhar(&p, capa, raio, url.as_deref(), &nome, 1.0);
         } else if icone == Icone::Curtidas {
             self.capa_curtidas(&p, capa, raio);
+        } else if self.vista().sem_foto() {
+            tema::capa_sem_foto(&p, capa, raio, tema::cor_do_nome(&nome));
         } else {
             p.rect_filled(capa, raio, cor.lerp_to_gamma(Color32::WHITE, 0.08));
             let desenho = Rect::from_center_size(capa.center(), capa.size() * 0.46);

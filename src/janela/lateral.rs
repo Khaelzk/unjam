@@ -560,6 +560,9 @@ impl Tela {
         let raio = tema::raio_capa(44.0);
         match item {
             Item::Curtidas => self.capa_curtidas(p, capa, raio),
+            Item::Playlist(x) if x.capa.is_none() => {
+                tema::capa_sem_foto(p, capa, raio, tema::cor_do_nome(&x.nome));
+            }
             Item::Playlist(x) => {
                 self.capas
                     .desenhar(p, capa, raio, x.capa.as_deref(), &x.nome, zoom);
