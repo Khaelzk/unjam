@@ -1,7 +1,10 @@
 //! O que a pessoa escolheu para a janela: a cor, o fundo e a ordem das playlists.
 //! Fica ao lado do login, num arquivo só dele, para uma escolha de cor nunca mexer no token.
+pub mod paineis;
+
 use crate::config;
 use crate::erro::Erro;
+use paineis::Paineis;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -17,6 +20,7 @@ pub struct Preferencias {
     pub estrelas: bool,
     /// A capa da música que toca vira um disco que gira.
     pub vinil: bool,
+    pub paineis: Paineis,
     /// As playlists como a pessoa deixou; vazia, vale a ordem do Spotify.
     pub ordem: Vec<String>,
     /// Sem arquivo, valem só enquanto a janela está aberta.
