@@ -1,0 +1,284 @@
+//! As capas: baixa, diminui e guarda só enquanto estão em uso.
+use super::tema;
+use crate::nucleo::Nucleo;
+use eframe::egui::{
+    Align2, Color32, ColorImage, Context, Mesh, Painter, Pos2, Rect, Shape, TextureFilter,
+    TextureHandle, TextureOptions, Vec2,
+    epaint::{RectShape, Vertex},
+    pos2,
+};
+use std::collections::HashMap;
+use std::f32::consts::TAU;
+use std::sync::{Arc, Mutex};
+use tokio::runtime::Handle;
+use tokio::sync::Semaphore;
+
+/// Lado em pixels: na lista e no cabeçalho.
+const PEQUENA: u32 = 112;
+const GRANDE: u32 = 360;
+const DE_UMA_VEZ: usize = 8;
+/// Acima disto, as que não aparecem há um tempo são descartadas.
+const MUITAS: usize = 350;
+const ESQUECE_APOS: f64 = 20.0;
+
+struct Pronta {
+    textura: TextureHandle,
+    cor: Color32,
+}
+
+enum Situacao {
+    Baixando,
+    Pronta(Pronta),
+    Falhou,
+}
+
+struct Capa {
+    situacao: Situacao,
+    chegou_em: Option<f64>,
+    usada_em: f64,
+}
+
+type Chave = (String, bool);
+
+pub struct Capas {
+    mapa: Arc<Mutex<HashMap<Chave, Capa>>>,
+    vez: Arc<Semaphore>,
+    tarefas: Handle,
+    ctx: Context,
+    nucleo: Arc<Nucleo>,
+}
+
+impl Capas {
+    pub fn nova(ctx: Context, tarefas: Handle, nucleo: Arc<Nucleo>) -> Capas {
+        Capas {
+            mapa: Arc::default(),
+            vez: Arc::new(Semaphore::new(DE_UMA_VEZ)),
+            tarefas,
+            ctx,
+            nucleo,
+        }
+    }
+
+    /// Desenha a capa, ou a primeira letra do nome enquanto ela não chega.
+    pub fn desenhar(
+        &self,
+        p: &Painter,
+        onde: Rect,
+        raio: f32,
+        url: Option<&str>,
+        nome: &str,
+        zoom: f32,
+    ) {
+        if !p.clip_rect().intersects(onde) {
+            return;
+        }
+        let (textura, forca) = self.chegada(url, onde.width());
+        if forca < 1.0 {
+            p.rect_filled(onde, raio, tema::cores().sem_capa);
+            let letra = nome.trim().chars().next().unwrap_or('–').to_uppercase();
+            let fonte = tema::forte(onde.width() * 0.36);
+            let meio = Align2::CENTER_CENTER;
+            p.text(
+                onde.center(),
+                meio,
+                letra,
+                fonte,
+                tema::cores().texto.gamma_multiply(0.7),
+            );
+        }
+        if let Some(textura) = textura {
+            let metade = Vec2::splat(0.5 / zoom.max(1.0));
+            let parte = Rect::from_center_size(pos2(0.5, 0.5), metade * 2.0);
+            let tinta = Color32::WHITE.gamma_multiply(forca);
+            p.add(RectShape::filled(onde, raio, tinta).with_texture(textura.id(), parte));
+        }
+    }
+
+    /// A imagem, se já veio, e quanto dela já apareceu.
+    fn chegada(&self, url: Option<&str>, lado: f32) -> (Option<TextureHandle>, f32) {
+        let agora = self.ctx.input(|i| i.time);
+        let Some((textura, chegou_em)) = url.and_then(|url| self.pegar(url, lado > 72.0, agora))
+        else {
+            return (None, 0.0);
+        };
+        let forca = ((agora - chegou_em) as f32 / 0.2).clamp(0.0, 1.0);
+        if forca < 1.0 {
+            self.ctx.request_repaint();
+        }
+        (Some(textura), forca)
+    }
+
+    /// A capa cortada em círculo e girada, para o meio de um disco.
+    pub fn redonda(
+        &self,
+        p: &Painter,
+        centro: Pos2,
+        raio: f32,
+        url: Option<&str>,
+        nome: &str,
+        angulo: f32,
+    ) {
+        const LADOS: u32 = 64;
+        let (textura, forca) = self.chegada(url, raio * 2.0);
+        if forca < 1.0 {
+            let espaco = Rect::from_center_size(centro, Vec2::splat(raio * 2.0));
+            self.desenhar(p, espaco, raio, None, nome, 1.0);
+        }
+        let Some(textura) = textura else { return };
+        let tinta = Color32::WHITE.gamma_multiply(forca);
+        let mut malha = Mesh::with_texture(textura.id());
+        let mut ponto = |pos, uv| {
+            malha.vertices.push(Vertex {
+                pos,
+                uv,
+                color: tinta,
+            })
+        };
+        ponto(centro, pos2(0.5, 0.5));
+        for i in 0..LADOS {
+            let volta = TAU * i as f32 / LADOS as f32;
+            let na_capa = pos2(0.5, 0.5) + 0.5 * Vec2::angled(volta - angulo);
+            ponto(centro + raio * Vec2::angled(volta), na_capa);
+        }
+        for i in 0..LADOS {
+            malha.add_triangle(0, i + 1, (i + 1) % LADOS + 1);
+        }
+        p.add(Shape::mesh(malha));
+    }
+
+    /// A cor mais presente na capa grande, quando ela já chegou.
+    pub fn cor(&self, url: &str) -> Option<Color32> {
+        let mapa = self.mapa.lock().unwrap_or_else(|e| e.into_inner());
+        match &mapa.get(&(url.to_owned(), true))?.situacao {
+            Situacao::Pronta(p) => Some(p.cor),
+            _ => None,
+        }
+    }
+
+    fn pegar(&self, url: &str, grande: bool, agora: f64) -> Option<(TextureHandle, f64)> {
+        let mut mapa = self.mapa.lock().unwrap_or_else(|e| e.into_inner());
+        let chave = (url.to_owned(), grande);
+        if let Some(capa) = mapa.get_mut(&chave) {
+            capa.usada_em = agora;
+            return match &capa.situacao {
+                Situacao::Pronta(p) => {
+                    Some((p.textura.clone(), *capa.chegou_em.get_or_insert(agora)))
+                }
+                _ => None,
+            };
+        }
+        if mapa.len() > MUITAS {
+            mapa.retain(|_, c| agora - c.usada_em < ESQUECE_APOS);
+        }
+        let nova = Capa {
+            situacao: Situacao::Baixando,
+            chegou_em: None,
+            usada_em: agora,
+        };
+        mapa.insert(chave.clone(), nova);
+        drop(mapa);
+        self.baixar(chave);
+        None
+    }
+
+    fn baixar(&self, chave: Chave) {
+        let nucleo = self.nucleo.clone();
+        let (mapa, vez, ctx) = (self.mapa.clone(), self.vez.clone(), self.ctx.clone());
+        self.tarefas.spawn(async move {
+            let _vez = vez.acquire().await;
+            let lado = if chave.1 { GRANDE } else { PEQUENA };
+            let pronta = match nucleo.spotify.baixar(&chave.0).await {
+                Ok(bytes) => {
+                    let abrir = move || abrir(&bytes, lado);
+                    tokio::task::spawn_blocking(abrir).await.ok().flatten()
+                }
+                Err(_) => None,
+            };
+            let situacao = match pronta {
+                Some((imagem, cor)) => Situacao::Pronta(Pronta {
+                    textura: ctx.load_texture("capa", imagem, NITIDA),
+                    cor,
+                }),
+                None => Situacao::Falhou,
+            };
+            let mut mapa = mapa.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(capa) = mapa.get_mut(&chave) {
+                capa.situacao = situacao;
+            }
+            drop(mapa);
+            ctx.request_repaint();
+        });
+    }
+}
+
+const NITIDA: TextureOptions = TextureOptions {
+    mipmap_mode: Some(TextureFilter::Linear),
+    ..TextureOptions::LINEAR
+};
+
+fn abrir(bytes: &[u8], lado: u32) -> Option<(ColorImage, Color32)> {
+    let imagem = image::load_from_memory(bytes).ok()?;
+    let lado = lado.min(imagem.width().max(imagem.height()));
+    let imagem = imagem.resize_to_fill(lado, lado, image::imageops::FilterType::Triangle);
+    let imagem = imagem.to_rgba8();
+    let amostra = image::imageops::thumbnail(&imagem, 16, 16);
+    let cor = cor_dominante(amostra.pixels().map(|p| [p[0], p[1], p[2]]));
+    let tamanho = [lado as usize, lado as usize];
+    Some((
+        ColorImage::from_rgba_unmultiplied(tamanho, &imagem),
+        escurecer(cor),
+    ))
+}
+
+/// A família de cor mais presente. A média de todas daria sempre um marrom.
+fn cor_dominante(pixels: impl Iterator<Item = [u8; 3]>) -> [f32; 3] {
+    #[derive(Clone, Copy, Default)]
+    struct Familia {
+        peso: f32,
+        soma: [f32; 3],
+    }
+    let mut familias = [Familia::default(); 12];
+    let mut cinza = Familia::default();
+    for pixel in pixels {
+        let cor = pixel.map(f32::from);
+        let [r, g, b] = cor;
+        let maior = r.max(g).max(b);
+        let viveza = maior - r.min(g).min(b);
+        let (destino, peso) = if viveza > 28.0 {
+            let matiz = if maior == r {
+                (g - b) / viveza + 6.0
+            } else if maior == g {
+                (b - r) / viveza + 2.0
+            } else {
+                (r - g) / viveza + 4.0
+            };
+            (&mut familias[(matiz * 2.0) as usize % 12], viveza)
+        } else {
+            (&mut cinza, 1.0)
+        };
+        destino.peso += peso;
+        for (soma, canal) in destino.soma.iter_mut().zip(cor) {
+            *soma += canal * peso;
+        }
+    }
+    let viva = familias
+        .into_iter()
+        .max_by(|a, b| a.peso.total_cmp(&b.peso))
+        .unwrap_or_default();
+    // Capa em preto e branco com um detalhe colorido continua cinza.
+    let escolhida = match viva.peso > cinza.peso * 4.0 {
+        true => viva,
+        false => cinza,
+    };
+    escolhida.soma.map(|s| s / escolhida.peso.max(1.0))
+}
+
+/// Escurece até o texto claro ficar legível em cima.
+fn escurecer(mut cor: [f32; 3]) -> Color32 {
+    let clara = tema::luz([245.0, 242.0, 236.0]);
+    while (clara + 0.05) / (tema::luz(cor) + 0.05) < 4.6 {
+        cor = cor.map(|c| c * 0.9);
+    }
+    let [r, g, b] = cor.map(|c| c as u8);
+    Color32::from_rgb(r, g, b)
+}

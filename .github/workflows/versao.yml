@@ -1,0 +1,34 @@
+# Compila e publica uma versão quando chega uma marca como v1.2.3. O texto da marca vira a lista
+# de novidades que o app mostra.
+name: versão
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  publicar:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Conferir se a marca é a versão do Cargo.toml
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - name: Compilar
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          cargo build --release --locked
+          cp target/release/unjam.exe Unjam.exe
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" Unjam.exe \
+            --title "Unjam ${GITHUB_REF_NAME#v}" --notes-from-tag --verify-tag

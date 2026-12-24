@@ -1,0 +1,4 @@
+# Embute no programa o que ele usa do Visual C++. Sem isto, o `unjam.exe` não abre em PC que não
+# tem o `vcruntime140.dll`.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
