@@ -444,6 +444,7 @@ pub enum Icone {
     Mudo,
     Aparelho,
     Fila,
+    Amigos,
     Expulsar,
     Log,
     Seta,
@@ -526,6 +527,9 @@ impl Icone {
             }
             Icone::Fila => {
                 r##"<path d="M4 6h16M4 12h16M4 18h6" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><path d="M15 16.3v4.4l3.7-2.2z" fill="#fff" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>"##
+            }
+            Icone::Amigos => {
+                r##"<g fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.7"/><path d="M2.4 19.6a6.6 6.6 0 0 1 13.2 0M15.6 4.5a3.7 3.7 0 0 1 0 7M18.600 14.300a6.600 6.600 0 0 1 3 5.300"/></g>"##
             }
             Icone::Expulsar => {
                 r##"<g fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="3.8"/><path d="M3.5 19.5a6.5 6.5 0 0 1 11.6-4M15.5 19.5H21"/></g>"##

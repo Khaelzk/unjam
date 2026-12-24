@@ -1,4 +1,5 @@
 //! A barra de baixo: o que está tocando e os controles.
+use super::amigos::Lado;
 use super::movimento::{Destino, ENCOSTA};
 use super::tema::{self, BotaoIcone, Icone};
 use super::{Tela, minutos};
@@ -120,15 +121,13 @@ impl Tela {
             tema::cores().secundario,
             largura,
         );
-        if self.link(ui, nome, "Álbum da música atual", faixa.album_id.is_some()) {
+        let (id, rotulo) = (Id::unique("link-do-album"), "Álbum da música atual");
+        if faixa.album_id.is_some() && self.link(ui, nome, id, rotulo) {
             self.abrir_album(&faixa);
         }
-        if self.link(
-            ui,
-            artistas,
-            "Artista da música atual",
-            faixa.artista.is_some(),
-        ) && let Some(artista) = &faixa.artista
+        let (id, rotulo) = (Id::unique("link-do-artista"), "Artista da música atual");
+        if let Some(artista) = &faixa.artista
+            && self.link(ui, artistas, id, rotulo)
         {
             self.abrir_artista(artista);
         }
@@ -153,11 +152,8 @@ impl Tela {
     }
 
     /// Sublinha o texto com o mouse em cima; `true` quando clicado.
-    fn link(&self, ui: &Ui, texto: Rect, rotulo: &str, ligado: bool) -> bool {
-        if !ligado {
-            return false;
-        }
-        let r = ui.interact(texto, Id::unique(("link", rotulo)), Sense::click());
+    pub(super) fn link(&self, ui: &Ui, texto: Rect, id: Id, rotulo: &str) -> bool {
+        let r = ui.interact(texto, id, Sense::click());
         r.widget_info(|| WidgetInfo::labeled(Role::Link, true, rotulo));
         if r.hovered() || r.has_focus() {
             let traco = (1.0, tema::cores().secundario);
@@ -309,30 +305,24 @@ impl Tela {
         self.controle_volume(ui, trilho, mudo);
 
         let espaco = ocupar(34.0);
-        let aberta = match muito_estreita {
-            true => self.lado_aberto,
-            false => !self.lado_escondido,
-        };
-        let rotulo = if aberta { "Fechar fila" } else { "Abrir fila" };
-        let mut botao = BotaoIcone::novo(Icone::Fila, rotulo);
-        if aberta {
-            botao.cor = tema::cores().destaque;
-        } else {
+        let nomes = ["Abrir fila", "Fechar fila"];
+        if !self.botao_do_lado(ui, espaco, muito_estreita, Lado::Fila, Icone::Fila, nomes) {
             // Com a fila fechada, as capas que iriam para ela vão para o botão que a abre.
             let chegada = Rect::from_center_size(espaco.center(), Vec2::splat(20.0));
             for voo in self.voos.iter().filter(|v| v.para.na_fila()) {
                 self.lugares.insert(voo.para.clone(), chegada);
             }
         }
-        if botao
-            .mostrar(ui, espaco, Id::unique("abrir-fila"))
-            .clicked()
-        {
-            match muito_estreita {
-                true => self.lado_aberto = !aberta,
-                false => self.lado_escondido = aberta,
-            }
-        }
+        let espaco = ocupar(34.0);
+        let nomes = ["Está ouvindo", "Fechar Está ouvindo"];
+        self.botao_do_lado(
+            ui,
+            espaco,
+            muito_estreita,
+            Lado::Amigos,
+            Icone::Amigos,
+            nomes,
+        );
 
         let _ = ocupar(4.0);
         let nome = self.visao.aparelho.clone();
@@ -346,6 +336,32 @@ impl Tela {
             Rect::from_center_size(pos2(x - total / 2.0, onde.center().y), vec2(total, 32.0))
         };
         self.escolher_aparelho(ui, espaco, &nome, largura);
+    }
+
+    /// Abre e fecha um dos painéis da direita. Devolve se ele estava aberto.
+    fn botao_do_lado(
+        &mut self,
+        ui: &Ui,
+        espaco: Rect,
+        muito_estreita: bool,
+        lado: Lado,
+        icone: Icone,
+        [abrir, fechar]: [&str; 2],
+    ) -> bool {
+        let algum = match muito_estreita {
+            true => self.lado_aberto,
+            false => !self.lado_escondido,
+        };
+        let aberto = algum && self.lado == lado;
+        let mut botao = BotaoIcone::novo(icone, if aberto { fechar } else { abrir });
+        if aberto {
+            botao.cor = tema::cores().destaque;
+        }
+        let id = Id::unique(("abrir-lado", abrir));
+        if botao.mostrar(ui, espaco, id).clicked() {
+            (self.lado, self.lado_aberto, self.lado_escondido) = (lado, !aberto, aberto);
+        }
+        aberto
     }
 
     fn escolher_aparelho(&mut self, ui: &mut Ui, espaco: Rect, nome: &str, largura: f32) {

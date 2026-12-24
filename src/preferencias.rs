@@ -46,6 +46,11 @@ impl Preferencias {
         }
     }
 
+    /// Outro arquivo da pessoa, na mesma pasta deste.
+    pub fn ao_lado(&self, nome: &str) -> Option<PathBuf> {
+        Some(self.arquivo.as_ref()?.with_file_name(nome))
+    }
+
     pub fn salvar(&self) -> Result<(), Erro> {
         match &self.arquivo {
             Some(arquivo) => config::gravar(arquivo, self),

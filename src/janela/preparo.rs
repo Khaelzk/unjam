@@ -91,7 +91,7 @@ impl Tela {
         y + 44.0 + 18.0
     }
 
-    fn rodinha(&mut self, ui: &Ui, centro: Pos2) {
+    pub(super) fn rodinha(&mut self, ui: &Ui, centro: Pos2) {
         const PONTOS: usize = 18;
         let giro = match self.relogio.parado {
             true => 0.0,

@@ -1,6 +1,7 @@
 //! A janela do app: desenha o que o núcleo conta e manda para ele o que a pessoa pede.
 mod acervo;
 mod ajustes;
+mod amigos;
 mod aparencia;
 mod barra;
 mod capas;
@@ -24,6 +25,7 @@ use crate::nucleo::{Nucleo, Visao};
 use crate::preferencias::Preferencias;
 use crate::spotify::{Aparelho, Cartao, Faixa, Pessoa, Playlist, Tipo};
 use acervo::Vista;
+use amigos::{Amigos, Lado};
 use capas::Capas;
 use efeitos::Giro;
 use eframe::egui::{
@@ -42,6 +44,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 use tokio::runtime::Handle;
+use tokio::task::AbortHandle;
 
 const FOTO: &[u8] = include_bytes!("../../ui/icone.png");
 const ALTURA_BARRA: f32 = 88.0;
@@ -200,10 +203,13 @@ struct Tela {
     encerrar: Option<f64>,
     /// A música da fila que está sendo arrastada: o número e onde ela foi segurada.
     levando: Option<(u64, f32)>,
-    /// Em janela estreita, a fila está no lugar das músicas.
+    /// O que o painel da direita mostra.
+    lado: Lado,
+    /// Em janela estreita, ele está no lugar das músicas.
     lado_aberto: bool,
-    /// Em janela larga, a pessoa fechou o painel da fila.
+    /// Em janela larga, a pessoa fechou o painel.
     lado_escondido: bool,
+    amigos: Amigos,
     /// A chave do player, enquanto é colada.
     chave: String,
     /// A pessoa dispensou o convite para preparar o player.
@@ -306,8 +312,10 @@ impl Tela {
             expulsar: None,
             encerrar: None,
             levando: None,
+            lado: Lado::default(),
             lado_aberto: false,
             lado_escondido: false,
+            amigos: Amigos::em(preferencias.ao_lado("amigos.dat")),
             chave: String::new(),
             agora_nao: false,
             ligar_a_conta: false,
@@ -336,19 +344,20 @@ impl Tela {
         tela
     }
 
-    /// Faz algo demorado fora da janela e, quando acabar, conta para ela.
+    /// Faz algo demorado fora da janela e, quando acabar, conta para ela. Devolve como desistir.
     fn pedir<T: Send + 'static>(
         &self,
         trabalho: impl Future<Output = T> + Send + 'static,
         depois: impl FnOnce(&mut Tela, T) + Send + 'static,
-    ) {
+    ) -> AbortHandle {
         let (recados, ctx) = (self.recados.0.clone(), self.ctx.clone());
-        self.tarefas.spawn(async move {
+        let tarefa = self.tarefas.spawn(async move {
             let resultado = trabalho.await;
             // Se a janela já fechou, não há mais a quem contar.
             let _ = recados.send(Box::new(move |t| depois(t, resultado)));
             ctx.request_repaint();
         });
+        tarefa.abort_handle()
     }
 
     /// Um comando simples: se der errado, a pessoa fica sabendo.
@@ -427,20 +436,21 @@ impl Tela {
         }
         let ao_lado = !muito_estreita && !self.lado_escondido;
         if ao_lado {
-            let fila = centro.with_min_x(centro.right() - LARGURA_LADO);
-            centro.max.x = fila.left() - tema::VAO;
-            self.fila(ui, fila);
-            paineis.push(fila);
+            let lado = centro.with_min_x(centro.right() - LARGURA_LADO);
+            centro.max.x = lado.left() - tema::VAO;
+            self.mostrar_lado(ui, lado);
+            paineis.push(lado);
         }
-        if muito_estreita && self.lado_aberto {
-            self.fila(ui, centro);
-        } else {
-            if !ao_lado {
-                // Sem a fila à vista, a capa voa para o botão dela.
-                self.linhas_antes.clear();
-            }
-            self.acervo(ui, centro);
+        let no_centro = muito_estreita && self.lado_aberto;
+        match no_centro {
+            true => self.mostrar_lado(ui, centro),
+            false => self.acervo(ui, centro),
         }
+        if self.lado != Lado::Fila || !(ao_lado || no_centro) {
+            // Sem a fila à vista, a capa voa para o botão dela.
+            self.linhas_antes.clear();
+        }
+        self.descansar_amigos();
         paineis.push(centro);
         for painel in paineis {
             tema::arredondar(ui.painter(), painel, |canto| {
@@ -465,6 +475,13 @@ impl Tela {
             let espera = if tocando { 250 } else { 1000 };
             self.ctx
                 .request_repaint_after(Duration::from_millis(espera));
+        }
+    }
+
+    fn mostrar_lado(&mut self, ui: &mut Ui, onde: Rect) {
+        match self.lado {
+            Lado::Fila => self.fila(ui, onde),
+            Lado::Amigos => self.painel_amigos(ui, onde),
         }
     }
 
