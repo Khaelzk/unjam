@@ -10,6 +10,7 @@ mod config;
 mod erro;
 mod instalar;
 mod janela;
+mod midia;
 mod nucleo;
 mod preferencias;
 mod programa;
