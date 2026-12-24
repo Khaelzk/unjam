@@ -13,6 +13,7 @@ mod fila;
 mod inicio;
 mod lateral;
 mod movimento;
+mod nova_playlist;
 mod novidade;
 mod paineis;
 mod paletas;
@@ -36,6 +37,7 @@ use entrada::{Entrada, Resposta};
 use fila::{Fantasma, Pendente};
 use lateral::{Estante, Guardados};
 use movimento::{Deslizes, Destino, Relogio, Voo};
+use nova_playlist::NovaPlaylist;
 use novidade::Atualizacao;
 use paineis::{NaJanela, Paineis};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -181,8 +183,8 @@ struct Tela {
     artistas: Guardados,
     /// Texto do filtro da biblioteca, com o campo aberto.
     filtro: Option<String>,
-    /// Nome da playlist que está sendo criada.
-    playlist_nova: Option<String>,
+    /// A playlist que está sendo criada, com a janelinha dela aberta.
+    nova_playlist: Option<NovaPlaylist>,
     /// O campo da lateral acabou de abrir e deve receber o que a pessoa digitar.
     focar_lateral: bool,
 
@@ -294,7 +296,7 @@ impl Tela {
             albuns: Guardados::default(),
             artistas: Guardados::default(),
             filtro: None,
-            playlist_nova: None,
+            nova_playlist: None,
             focar_lateral: false,
             vistas: Vec::new(),
             adiante: Vec::new(),
@@ -409,7 +411,10 @@ impl Tela {
         }
         self.atualizar_visao();
         self.terminar_o_preparo();
-        self.teclado(ui);
+        // Com a janelinha aberta, o teclado é todo dela.
+        if self.nova_playlist.is_none() {
+            self.teclado(ui);
+        }
 
         let tudo = ui.max_rect();
         if self.preferencias.estrelas {
@@ -466,6 +471,7 @@ impl Tela {
         self.barra(ui, barra, muito_estreita);
         self.voar(ui.max_rect());
         self.mostrar_avisos(barra);
+        self.janela_da_playlist(ui.ctx());
 
         self.deslizes.arrumar(self.relogio.agora);
         let tocando = self.visao.tocando.as_ref().is_some_and(|t| t.tocando);

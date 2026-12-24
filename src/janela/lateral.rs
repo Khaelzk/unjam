@@ -230,13 +230,7 @@ impl Tela {
         let mut criar = BotaoIcone::novo(Icone::Mais, "Criar playlist");
         criar.lado = 19.0;
         if criar.mostrar(ui, botao(0.0), Id::unique("criar")).clicked() {
-            self.filtro = None;
-            self.estante = Estante::Playlists;
-            self.playlist_nova = match self.playlist_nova {
-                Some(_) => None,
-                None => Some(String::new()),
-            };
-            self.focar_lateral = true;
+            self.abrir_nova_playlist();
         }
         let mut filtrar = BotaoIcone::novo(Icone::Busca, "Filtrar a biblioteca");
         filtrar.lado = 17.0;
@@ -244,7 +238,6 @@ impl Tela {
             .mostrar(ui, botao(1.0), Id::unique("filtrar"))
             .clicked()
         {
-            self.playlist_nova = None;
             self.filtro = match self.filtro {
                 Some(_) => None,
                 None => Some(String::new()),
@@ -252,11 +245,8 @@ impl Tela {
             self.focar_lateral = true;
         }
 
-        let criando = self.playlist_nova.is_some();
-        let (texto, dica) = match (&mut self.playlist_nova, &mut self.filtro) {
-            (Some(nome), _) => (nome, "Nome da playlist nova"),
-            (_, Some(filtro)) => (filtro, "Filtrar a biblioteca"),
-            _ => return onde.bottom(),
+        let Some(texto) = &mut self.filtro else {
+            return onde.bottom();
         };
         let campo = Rect::from_min_size(
             onde.left_bottom() + vec2(0.0, 4.0),
@@ -268,7 +258,7 @@ impl Tela {
             .scope_builder(UiBuilder::new().max_rect(dentro), |ui| {
                 TextEdit::singleline(texto)
                     .id(Id::unique("campo-lateral"))
-                    .hint_text(dica)
+                    .hint_text("Filtrar a biblioteca")
                     .frame(Frame::NONE)
                     .desired_width(dentro.width())
                     .show(ui)
@@ -279,11 +269,8 @@ impl Tela {
         if std::mem::take(&mut self.focar_lateral) {
             r.request_focus();
         }
-        let (enter, esc) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
-        if r.lost_focus() && esc {
-            (self.playlist_nova, self.filtro) = (None, None);
-        } else if r.lost_focus() && enter && criando {
-            self.criar_playlist();
+        if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+            self.filtro = None;
         }
         campo.bottom()
     }
@@ -297,29 +284,10 @@ impl Tela {
             x = r.rect.right() + 6.0;
             if r.clicked() {
                 self.estante = estante;
-                self.playlist_nova = None;
                 self.carregar_guardados();
             }
         }
         canto.y + tema::ALTURA_FICHA
-    }
-
-    fn criar_playlist(&mut self) {
-        let nome = self.playlist_nova.take().unwrap_or_default();
-        let nome = nome.trim().to_string();
-        if nome.is_empty() {
-            return;
-        }
-        let nucleo = self.nucleo.clone();
-        let criar = async move { nucleo.spotify.criar_playlist(&nome).await };
-        self.pedir(criar, |t, resposta| match resposta {
-            Ok(nova) => {
-                t.avisar(format!("Playlist “{}” criada", nova.nome));
-                t.playlists.insert(0, nova.clone());
-                t.abrir_playlist(&nova, None);
-            }
-            Err(e) => t.reclamar(e.to_string()),
-        });
     }
 
     pub(super) fn carregar_playlists(&mut self) {

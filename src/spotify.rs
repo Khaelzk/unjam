@@ -664,8 +664,11 @@ impl Spotify {
     }
 
     /// Só a pessoa vê a playlist nova, até ela mudar isso no Spotify.
-    pub async fn criar_playlist(&self, nome: &str) -> Result<Playlist, Erro> {
-        let corpo = json!({ "name": nome, "public": false });
+    pub async fn criar_playlist(&self, nome: &str, descricao: &str) -> Result<Playlist, Erro> {
+        let mut corpo = json!({ "name": nome, "public": false });
+        if !descricao.is_empty() {
+            corpo["description"] = json!(descricao);
+        }
         let resposta = self
             .enviar(Method::POST, "/me/playlists", &[], Some(&corpo))
             .await?;
