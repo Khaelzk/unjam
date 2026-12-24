@@ -32,6 +32,7 @@ cargo run --release
 ## Créditos
 
 - Cores e ideias de efeitos: [Spicetify Themes](https://github.com/spicetify/spicetify-themes) ([licença](ui/Temas-licenca.txt)).
+- Ícones dos painéis: [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons), da Microsoft ([licença](ui/Fluent-licenca.txt)).
 - Letra: [Inter](https://rsms.me/inter/) ([licença](ui/Inter-licenca.txt)).
 
 ## Licença
