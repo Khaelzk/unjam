@@ -415,7 +415,7 @@ impl Tela {
     }
 
     pub(super) fn abrir_spotify(&mut self) {
-        if open::that("spotify:").is_err() {
+        if open::that_detached("spotify:").is_err() {
             self.reclamar("não achei o Spotify instalado neste PC");
         }
     }

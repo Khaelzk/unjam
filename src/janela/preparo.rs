@@ -222,7 +222,7 @@ impl Tela {
         let criar = Id::unique("criar-chave");
         let criar = tema::botao(ui, canto, topo, criar, "1. Criar a chave", false);
         if criar.clicked() {
-            let _ = open::that(PAGINA_DA_CHAVE);
+            let _ = open::that_detached(PAGINA_DA_CHAVE);
         }
         y = criar.rect.bottom() + 10.0;
         let campo = Rect::from_min_size(pos2(dentro.left(), y), vec2(dentro.width(), 36.0));

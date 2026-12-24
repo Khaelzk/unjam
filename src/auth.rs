@@ -45,7 +45,7 @@ pub async fn entrar(http: &reqwest::Client, client_id: &str) -> Result<Token, Er
     })?;
 
     let url = url_autorizar(client_id, &verificador, &estado);
-    open::that(url.as_str())
+    open::that_detached(url.as_str())
         .map_err(|e| Erro::Login(format!("não consegui abrir o navegador: {e}")))?;
 
     let codigo = timeout(ESPERA_LOGIN, esperar_codigo(&ouvinte, &estado))
