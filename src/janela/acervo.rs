@@ -185,6 +185,10 @@ impl Vista {
         self.icone == Icone::Casa
     }
 
+    fn e_ajustes(&self) -> bool {
+        self.icone == Icone::Paineis
+    }
+
     /// O nome pequeno em cima do título.
     fn especie(&self) -> &'static str {
         match &self.abas[0].fonte {
@@ -199,7 +203,7 @@ impl Vista {
 
     fn cor(&self) -> Color32 {
         match self.icone {
-            Icone::Casa => tema::cores()
+            Icone::Casa | Icone::Paineis => tema::cores()
                 .painel
                 .lerp_to_gamma(tema::cores().destaque, 0.2),
             Icone::Curtidas => Color32::from_rgb(0x50, 0x38, 0xa0),
@@ -257,6 +261,15 @@ impl Tela {
             ];
             self.fila_aberta = false;
             return self.abrir(Vista::nova("Início", icone, prateleiras));
+        }
+        if icone == Icone::Paineis {
+            self.fila_aberta = false;
+            // Não há nada a buscar no Spotify.
+            let vazia = Aba {
+                proximo: None,
+                ..Aba::nova("", Fonte::Recentes)
+            };
+            return self.abrir(Vista::nova("Painéis flutuantes", icone, vec![vazia]));
         }
         let (titulo, fonte) = match icone {
             Icone::Artistas => ("Seus artistas", Fonte::Artistas),
@@ -623,6 +636,16 @@ impl Tela {
         let cores = Rect::from_center_size(pos2(direita - 16.0, y), Vec2::splat(32.0));
         direita -= 40.0;
         self.botao_tema(ui, cores);
+        let flutuantes = Rect::from_center_size(pos2(direita - 16.0, y), Vec2::splat(32.0));
+        direita -= 40.0;
+        let mut botao = BotaoIcone::novo(Icone::Paineis, "Painéis flutuantes");
+        if self.vista().e_ajustes() {
+            botao.cor = tema::cores().destaque;
+        }
+        let id = Id::unique("abrir-paineis");
+        if botao.mostrar(ui, flutuantes, id).clicked() {
+            self.abrir_atalho(Icone::Paineis);
+        }
         let atualizar = Rect::from_center_size(pos2(direita - 16.0, y), Vec2::splat(32.0));
         direita -= 40.0;
         self.botao_atualizar(ui, atualizar);
@@ -695,7 +718,7 @@ impl Tela {
         } else {
             0.0
         };
-        if self.vista().e_inicio() {
+        if self.vista().e_inicio() || self.vista().e_ajustes() {
             return 200.0;
         }
         if self.vista().busca.is_some() {
@@ -722,6 +745,11 @@ impl Tela {
             let (fim, gesto) = self.mural(ui, origem, largura);
             ui.set_min_size(vec2(largura, fim - origem.y));
             return gesto;
+        }
+        if self.vista().e_ajustes() {
+            let fim = self.ajustes(ui, origem, largura);
+            ui.set_min_size(vec2(largura, fim - origem.y));
+            return None;
         }
         let topo = Rect::from_min_size(origem, vec2(largura, altura));
         self.cabecalho(ui, topo);

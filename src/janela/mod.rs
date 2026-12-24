@@ -1,5 +1,6 @@
 //! A janela do app: desenha o que o núcleo conta e manda para ele o que a pessoa pede.
 mod acervo;
+mod ajustes;
 mod aparencia;
 mod barra;
 mod capas;
