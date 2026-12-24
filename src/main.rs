@@ -12,6 +12,7 @@ mod config;
 mod erro;
 mod instalar;
 mod janela;
+mod letras;
 mod midia;
 mod nucleo;
 mod ouvindo;
