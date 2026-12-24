@@ -90,6 +90,22 @@ pub struct Tocando {
 }
 
 impl Tocando {
+    /// Uma inventada, parada no primeiro terço.
+    pub fn de_exemplo(nome: &str, artistas: &str) -> Tocando {
+        let faixa = Faixa {
+            nome: nome.into(),
+            artistas: artistas.into(),
+            duracao_ms: 180_000,
+            ..Default::default()
+        };
+        Tocando {
+            faixa,
+            tocando: false,
+            progresso_ms: 60_000,
+            lido_em: Instant::now(),
+        }
+    }
+
     /// Onde a música está agora, contando o tempo desde a última leitura.
     pub fn posicao_ms(&self) -> u64 {
         let andou = match self.tocando {
@@ -167,6 +183,8 @@ struct Quadro {
     enviadas: Acompanhamento,
     aviso: Option<String>,
     tela_vista_em: Option<Instant>,
+    /// Com a janela fechada, os painéis flutuantes ainda querem saber quando a música troca.
+    espiar: bool,
     comando_em: Option<Instant>,
     /// Um comando mudou isto aqui: uma leitura começada antes já nasceu velha.
     tocando_mudou_em: Option<Instant>,
@@ -296,6 +314,10 @@ impl Nucleo {
         if estava_fechada {
             self.olhar_ja.notify_one();
         }
+    }
+
+    pub fn espiar(&self, sim: bool) {
+        self.quadro().quadro.espiar = sim;
     }
 
     pub fn visao(&self) -> Visao {
@@ -673,16 +695,23 @@ fn escolher_aparelho(mut aparelhos: Vec<Aparelho>) -> Option<Aparelho> {
     aparelhos.into_iter().next()
 }
 
-/// Lê o Spotify em ritmo constante, mas só com a tela aberta ou música pendente.
+/// Lê o Spotify em ritmo constante, mas só com a tela aberta ou música pendente. Fora isso, os
+/// painéis flutuantes pedem uma leitura no fim de cada música.
 async fn vigiar(app: Arc<Nucleo>) {
     let mut pediram = false;
     loop {
-        let ativo = {
+        let (ativo, mut espera) = {
             let q = app.quadro();
             let olhando = q.tela_vista_em.is_some_and(|v| v.elapsed() < TELA_FECHADA);
-            q.fonte == Fonte::Spotify && (olhando || q.enviadas.ha_pendentes())
+            let toca = q.tocando.as_ref().filter(|t| q.espiar && t.tocando);
+            let falta = toca.map(|t| t.faixa.duracao_ms.saturating_sub(t.posicao_ms()));
+            let ler = olhando || q.enviadas.ha_pendentes() || falta == Some(0);
+            let ate_trocar = falta.map(|ms| Duration::from_millis(ms) + APOS_O_FIM);
+            (
+                q.fonte == Fonte::Spotify && ler,
+                ate_trocar.map_or(RITMO, |t| t.min(RITMO)),
+            )
         };
-        let mut espera = RITMO;
         if ativo {
             let resultado = ler(&app, pediram).await;
             espera = match &resultado {
