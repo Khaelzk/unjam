@@ -6,6 +6,7 @@ mod acompanhar;
 mod assinatura;
 mod atualizar;
 mod auth;
+mod bastidores;
 mod config;
 mod erro;
 mod instalar;

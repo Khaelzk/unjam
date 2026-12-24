@@ -5,6 +5,7 @@
 //! https://github.com/gpkgpk/HideVolumeOSD. Copyright (c) 2022 gpkgpk
 use super::vidro::{VAZIO, em_letras, lados};
 use super::{Avisar, Aviso};
+use crate::bastidores::arquivo_de;
 use crate::midia::Midia;
 use crate::nucleo::{Nucleo, Visao};
 use eframe::egui::{Color32, ColorImage, Context, TextureHandle, TextureOptions};
@@ -32,16 +33,13 @@ use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, STGM_READ,
 };
 use windows::core::{GUID, Interface, PCWSTR, PWSTR, Result, implement};
-use windows_sys::Win32::Foundation::{CloseHandle, HWND};
+use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
     DeleteDC, DeleteObject, SelectObject,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
-};
-use windows_sys::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows_sys::Win32::UI::Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -533,26 +531,6 @@ unsafe fn copiar(texto: PWSTR) -> String {
         CoTaskMemFree(Some(texto.0.cast()));
         copia
     }
-}
-
-fn arquivo_de(programa: u32) -> Option<PathBuf> {
-    if programa == 0 {
-        return None;
-    }
-    let mut nome = [0u16; 1024];
-    let mut tamanho = nome.len() as u32;
-    // SAFETY: o texto cabe em `nome`, e o programa aberto para a consulta é fechado em seguida.
-    let achou = unsafe {
-        let aberto = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, programa);
-        if aberto.is_null() {
-            return None;
-        }
-        let modo = PROCESS_NAME_WIN32;
-        let achou = QueryFullProcessImageNameW(aberto, modo, nome.as_mut_ptr(), &mut tamanho);
-        CloseHandle(aberto);
-        achou != 0
-    };
-    achou.then(|| String::from_utf16_lossy(&nome[..tamanho as usize]).into())
 }
 
 /// Como o programa se apresenta, em "Descrição do arquivo".

@@ -1,5 +1,6 @@
 //! O `spotify_cli.exe`, que vem com o Spotify para Windows. Faz o que a API da internet não faz:
 //! tirar músicas da fila, dizer quais foram pedidas e cuidar da Jam.
+use crate::bastidores;
 use crate::erro::Erro;
 use crate::registro::{Registro, Tipo};
 use crate::spotify::{Faixa, Spotify};
@@ -133,7 +134,7 @@ impl Jam {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct Ligacao {
     #[serde(default)]
     running: bool,
@@ -275,16 +276,25 @@ impl Programa {
         Ok(Some(jam).filter(|j| j.active))
     }
 
-    /// O Spotify deste PC está aberto e com a conta dentro.
-    pub async fn pronto(&self) -> bool {
-        let ligacao = self.ler::<Ligacao>(&["status"]).await;
-        ligacao.is_ok_and(|l| l.running && l.logged_in)
+    async fn ligacao(&self) -> Ligacao {
+        self.ler(&["status"]).await.unwrap_or_default()
     }
 
-    /// Abre o Spotify deste PC sem trazer a janela dele para a frente. `false` se já estava aberto.
+    /// O Spotify deste PC está aberto e com a conta dentro.
+    pub async fn pronto(&self) -> bool {
+        let ligacao = self.ligacao().await;
+        ligacao.running && ligacao.logged_in
+    }
+
+    /// Abre o Spotify deste PC em segundo plano. `false` se já estava aberto: aí ele fica como a
+    /// pessoa deixou.
     pub async fn abrir(&self) -> Result<bool, Erro> {
-        if self.pronto().await {
+        let ligacao = self.ligacao().await;
+        if ligacao.running && ligacao.logged_in {
             return Ok(false);
+        }
+        if !ligacao.running {
+            tokio::spawn(bastidores::esconder());
         }
         let escondido = Command::new(self.caminho.with_file_name("Spotify.exe"))
             .arg("--minimized")
@@ -298,6 +308,8 @@ impl Programa {
         let desde = Instant::now();
         while !self.pronto().await {
             if desde.elapsed() > LIMITE_ABRIR {
+                // A pessoa vai precisar dele para entrar na conta.
+                bastidores::mostrar();
                 let texto = "o Spotify não abriu, ou está sem a sua conta: abra ele e entre nela";
                 return Err(Erro::Programa(texto.into()));
             }
