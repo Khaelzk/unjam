@@ -168,6 +168,7 @@ impl Tela {
 
     fn mudou_o_tema(&mut self) {
         tema::pintar(&self.ctx, &self.preferencias);
+        self.paineis.escolher(&self.preferencias);
         self.ctx.request_repaint();
     }
 

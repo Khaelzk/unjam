@@ -12,6 +12,7 @@ mod inicio;
 mod lateral;
 mod movimento;
 mod novidade;
+mod paineis;
 mod paletas;
 mod preparo;
 mod tema;
@@ -26,13 +27,15 @@ use capas::Capas;
 use efeitos::Giro;
 use eframe::egui::{
     self, Align2, Color32, Context, Id, Key, LayerId, Modifiers, Order, PointerButton, Rect,
-    TextureHandle, TextureOptions, Ui, epaint::RectShape, pos2, vec2,
+    TextureHandle, TextureOptions, Ui, ViewportId, epaint::RectShape, pos2, vec2,
 };
 use entrada::{Entrada, Resposta};
 use fila::{Fantasma, Pendente};
 use lateral::{Estante, Guardados};
 use movimento::{Deslizes, Destino, Relogio, Voo};
 use novidade::Atualizacao;
+use paineis::{NaJanela, Paineis};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -53,6 +56,8 @@ pub struct Janela {
     tarefas: Handle,
     sessao: Sessao,
     preferencias: Preferencias,
+    /// O identificador da janela no Windows.
+    alca: Option<isize>,
 }
 
 enum Sessao {
@@ -62,7 +67,8 @@ enum Sessao {
 
 impl Janela {
     /// Abre com a conta salva, ou pede para entrar.
-    pub fn nova(ctx: &Context, tarefas: Handle) -> Janela {
+    pub fn nova(cc: &eframe::CreationContext, tarefas: Handle) -> Janela {
+        let ctx = &cc.egui_ctx;
         let preferencias = Preferencias::em(Preferencias::caminho_padrao());
         tema::vestir(ctx, &preferencias, animacoes_desligadas());
         let entrada = Entrada::nova(ctx.clone(), tarefas.clone());
@@ -70,22 +76,27 @@ impl Janela {
             tarefas,
             sessao: Sessao::Entrando(entrada),
             preferencias,
+            alca: alca(cc),
         }
     }
 }
 
 impl eframe::App for Janela {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
-        ui.painter()
-            .rect_filled(ui.max_rect(), 0.0, tema::cores().janela);
         match &mut self.sessao {
             Sessao::Entrando(entrada) => {
                 if let Some(Resposta::Entrou(nucleo)) = entrada.mostrar(ui) {
                     let ctx = ui.ctx().clone();
                     let parado = animacoes_desligadas();
                     let preferencias = self.preferencias.clone();
-                    let mut tela =
-                        Tela::nova(ctx, self.tarefas.clone(), nucleo, preferencias, parado);
+                    let mut tela = Tela::nova(
+                        ctx,
+                        self.tarefas.clone(),
+                        nucleo,
+                        preferencias,
+                        parado,
+                        self.alca,
+                    );
                     if let Some(chave) = entrada.chave_do_player() {
                         tela.receber_chave(chave);
                     }
@@ -137,6 +148,10 @@ struct Tela {
     foto: TextureHandle,
     fundo_curtidas: TextureHandle,
     capas: Capas,
+    /// Os que aparecem fora da janela.
+    paineis: Paineis,
+    /// A janela estava na frente das outras, como os painéis ficaram sabendo.
+    em_uso: Option<bool>,
     relogio: Relogio,
     deslizes: Deslizes,
     voos: Vec<Voo>,
@@ -222,22 +237,33 @@ impl Tela {
         nucleo: Arc<Nucleo>,
         preferencias: Preferencias,
         parado: bool,
+        alca: Option<isize>,
     ) -> Tela {
-        let avisar = ctx.clone();
-        nucleo.ao_mudar(move || avisar.request_repaint());
-        let foto = image::load_from_memory(FOTO).expect("a foto vem junto com o app");
-        let foto = foto.thumbnail(96, 96).to_rgba8();
-        let lados = [foto.width() as usize, foto.height() as usize];
-        let foto = egui::ColorImage::from_rgba_unmultiplied(lados, &foto);
+        let recados: (Sender<Recado>, _) = channel();
+        let (na_tela, avisar) = (recados.0.clone(), ctx.clone());
+        let na_janela = move |pedido| {
+            let _ = na_tela.send(Box::new(move |t| t.dos_paineis(pedido)));
+            avisar.request_repaint_of(ViewportId::ROOT);
+        };
+        let (n, t) = (nucleo.clone(), tarefas.clone());
+        let paineis = Paineis::abrir(alca, n, t, &preferencias, parado, na_janela);
+        let (avisar, contar) = (ctx.clone(), paineis.avisador());
+        nucleo.ao_mudar(move || {
+            avisar.request_repaint_of(ViewportId::ROOT);
+            contar();
+        });
+        nucleo.espiar(preferencias.paineis.acompanham());
         let mut tela = Tela {
             capas: Capas::nova(ctx.clone(), tarefas.clone(), nucleo.clone()),
-            foto: ctx.load_texture("foto", foto, TextureOptions::LINEAR),
+            paineis,
+            em_uso: None,
+            foto: a_foto(&ctx),
             fundo_curtidas: ctx.load_texture(
                 "curtidas",
                 tema::fundo_das_curtidas(),
                 TextureOptions::LINEAR,
             ),
-            recados: channel(),
+            recados,
             relogio: Relogio {
                 parado,
                 ..Default::default()
@@ -363,6 +389,11 @@ impl Tela {
             recado(self);
         }
         self.nucleo.janela_a_vista();
+        let em_uso = ui.input(|i| i.viewport().focused);
+        if em_uso.is_some() && em_uso != self.em_uso {
+            self.em_uso = em_uso;
+            self.paineis.em_uso(em_uso == Some(true));
+        }
         self.atualizar_visao();
         self.terminar_o_preparo();
         self.teclado(ui);
@@ -552,6 +583,19 @@ impl Tela {
         }
     }
 
+    /// O que a pessoa pediu num painel flutuante e só a janela faz.
+    fn dos_paineis(&mut self, pedido: NaJanela) {
+        match pedido {
+            NaJanela::Personalizar => self.abrir_atalho(tema::Icone::Paineis),
+            NaJanela::EsconderWidget => {
+                self.preferencias.paineis.barra.ligado = false;
+                self.paineis.escolher(&self.preferencias);
+                self.nucleo.espiar(self.preferencias.paineis.acompanham());
+                self.guardar_preferencias();
+            }
+        }
+    }
+
     fn guardar_preferencias(&mut self) {
         if let Err(e) = self.preferencias.salvar() {
             self.reclamar(format!("não deu para guardar a sua escolha: {e}"));
@@ -591,6 +635,22 @@ impl Tela {
                 capa: faixa.capa.clone(),
             });
         }
+    }
+}
+
+/// O gato, para a janela e para os painéis.
+fn a_foto(ctx: &Context) -> TextureHandle {
+    let foto = image::load_from_memory(FOTO).expect("a foto vem junto com o app");
+    let foto = foto.thumbnail(96, 96).to_rgba8();
+    let lados = [foto.width() as usize, foto.height() as usize];
+    let foto = egui::ColorImage::from_rgba_unmultiplied(lados, &foto);
+    ctx.load_texture("foto", foto, capas::NITIDA)
+}
+
+fn alca(cc: &eframe::CreationContext) -> Option<isize> {
+    match cc.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(janela) => Some(janela.hwnd.get()),
+        _ => None,
     }
 }
 

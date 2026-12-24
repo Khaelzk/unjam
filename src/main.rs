@@ -45,7 +45,7 @@ fn main() -> eframe::Result {
     let fechou = eframe::run_native(
         "Unjam",
         opcoes,
-        Box::new(move |cc| Ok(Box::new(Janela::nova(&cc.egui_ctx, nas_tarefas)))),
+        Box::new(move |cc| Ok(Box::new(Janela::nova(cc, nas_tarefas)))),
     );
     // As tarefas param antes, para as duas versões não usarem a conta ao mesmo tempo.
     drop(tarefas);
