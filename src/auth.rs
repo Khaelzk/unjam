@@ -11,7 +11,6 @@ use tokio::time::timeout;
 
 pub const URL_TOKEN: &str = "https://accounts.spotify.com/api/token";
 const URL_AUTORIZAR: &str = "https://accounts.spotify.com/authorize";
-const ENDERECO_LOCAL: &str = "127.0.0.1:8888";
 pub const REDIRECT_URI: &str = "http://127.0.0.1:8888/callback";
 /// Mudou aqui, o app pede autorização de novo (ver `login`).
 pub const PERMISSOES: &str = "user-read-playback-state user-modify-playback-state \
@@ -33,30 +32,44 @@ struct RespostaToken {
     refresh_token: Option<String>,
 }
 
+/// O que se pede ao Spotify num login, e para onde o navegador volta com a resposta.
+pub struct Pedido<'a> {
+    pub client_id: &'a str,
+    pub permissoes: &'a str,
+    pub volta: &'a str,
+    /// Mostra a página até para quem já autorizou, para a pessoa ver com qual conta está.
+    pub confirmar: bool,
+}
+
 /// Abre o navegador, espera a pessoa autorizar e devolve o token.
-pub async fn entrar(http: &reqwest::Client, client_id: &str) -> Result<Token, Erro> {
+pub async fn entrar(http: &reqwest::Client, pedido: &Pedido<'_>) -> Result<Token, Erro> {
     let verificador = aleatorio();
     let estado = aleatorio();
     // Escuta antes de abrir o navegador, para não perder um retorno rápido.
-    let ouvinte = TcpListener::bind(ENDERECO_LOCAL).await.map_err(|e| {
+    let volta = Url::parse(pedido.volta).expect("endereço fixo e válido");
+    let endereco = volta.authority();
+    let ouvinte = TcpListener::bind(endereco).await.map_err(|e| {
         Erro::Login(format!(
-            "não consegui usar {ENDERECO_LOCAL} (outra cópia do app aberta?): {e}"
+            "não consegui usar {endereco} (outra cópia do app aberta?): {e}"
         ))
     })?;
 
-    let url = url_autorizar(client_id, &verificador, &estado);
+    let url = url_autorizar(pedido, &verificador, &estado);
     open::that_detached(url.as_str())
         .map_err(|e| Erro::Login(format!("não consegui abrir o navegador: {e}")))?;
 
-    let codigo = timeout(ESPERA_LOGIN, esperar_codigo(&ouvinte, &estado))
-        .await
-        .map_err(|_| Erro::Login("passaram 5 minutos sem autorização".into()))??;
+    let codigo = timeout(
+        ESPERA_LOGIN,
+        esperar_codigo(&ouvinte, volta.path(), &estado),
+    )
+    .await
+    .map_err(|_| Erro::Login("passaram 5 minutos sem autorização".into()))??;
 
     let dados = [
         ("grant_type", "authorization_code"),
         ("code", &codigo),
-        ("redirect_uri", REDIRECT_URI),
-        ("client_id", client_id),
+        ("redirect_uri", pedido.volta),
+        ("client_id", pedido.client_id),
         ("code_verifier", &verificador),
     ];
     pedir_token(http, URL_TOKEN, &dados, None).await
@@ -116,16 +129,20 @@ fn desafio(verificador: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(verificador.as_bytes()))
 }
 
-fn url_autorizar(client_id: &str, verificador: &str, estado: &str) -> Url {
+fn url_autorizar(pedido: &Pedido, verificador: &str, estado: &str) -> Url {
     let desafio = desafio(verificador);
     let parametros = [
-        ("client_id", client_id),
+        ("client_id", pedido.client_id),
         ("response_type", "code"),
-        ("redirect_uri", REDIRECT_URI),
-        ("scope", PERMISSOES),
+        ("redirect_uri", pedido.volta),
+        ("scope", pedido.permissoes),
         ("state", estado),
         ("code_challenge_method", "S256"),
         ("code_challenge", &desafio),
+        (
+            "show_dialog",
+            if pedido.confirmar { "true" } else { "false" },
+        ),
     ];
     Url::parse_with_params(URL_AUTORIZAR, parametros).expect("URL fixa e válida")
 }
@@ -138,7 +155,7 @@ enum Retorno {
     Ignorar,
 }
 
-fn ler_retorno(pedido: &str, estado: &str) -> Retorno {
+fn ler_retorno(pedido: &str, caminho: &str, estado: &str) -> Retorno {
     let Some(alvo) = pedido
         .strip_prefix("GET ")
         .and_then(|r| r.split_whitespace().next())
@@ -153,7 +170,7 @@ fn ler_retorno(pedido: &str, estado: &str) -> Retorno {
             .find(|(n, _)| n == nome)
             .map(|(_, v)| v.into_owned())
     };
-    if url.path() != "/callback" || valor("state").as_deref() != Some(estado) {
+    if url.path() != caminho || valor("state").as_deref() != Some(estado) {
         return Retorno::Ignorar;
     }
     match (valor("code"), valor("error")) {
@@ -163,14 +180,18 @@ fn ler_retorno(pedido: &str, estado: &str) -> Retorno {
     }
 }
 
-async fn esperar_codigo(ouvinte: &TcpListener, estado: &str) -> Result<String, Erro> {
+async fn esperar_codigo(
+    ouvinte: &TcpListener,
+    caminho: &str,
+    estado: &str,
+) -> Result<String, Erro> {
     loop {
         let (mut conexao, _) = ouvinte.accept().await?;
         // Navegadores abrem conexões que não mandam nada; não dá para ficar preso nelas.
         let Ok(Ok(pedido)) = timeout(Duration::from_secs(3), ler_pedido(&mut conexao)).await else {
             continue;
         };
-        match ler_retorno(&pedido, estado) {
+        match ler_retorno(&pedido, caminho, estado) {
             Retorno::Codigo(codigo) => {
                 responder(
                     &mut conexao,

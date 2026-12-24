@@ -314,7 +314,13 @@ impl Spotify {
 
     pub async fn novo_login(client_id: &str, arquivo: PathBuf) -> Result<Spotify, Erro> {
         let http = cliente_http()?;
-        let token = auth::entrar(&http, client_id).await?;
+        let pedido = auth::Pedido {
+            client_id,
+            permissoes: auth::PERMISSOES,
+            volta: auth::REDIRECT_URI,
+            confirmar: false,
+        };
+        let token = auth::entrar(&http, &pedido).await?;
         Self::montar(http, client_id.to_string(), token, arquivo)
     }
 
