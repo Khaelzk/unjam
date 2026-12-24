@@ -1554,8 +1554,9 @@ impl Tela {
             p.rect_filled(barra, 1.5, tema::cores().destaque);
         }
         if tocando && !self.relogio.parado && !self.coberta.sim {
-            let trinta_por_segundo = std::time::Duration::from_millis(33);
-            self.ctx.request_repaint_after(trinta_por_segundo);
+            // Elas andam devagar: mais quadros que isto não se notam, e gastam.
+            let vinte_por_segundo = std::time::Duration::from_millis(50);
+            self.ctx.request_repaint_after(vinte_por_segundo);
         }
     }
 
