@@ -1,6 +1,7 @@
 //! Ligar e desligar a Jam. Só ela precisa do Spotify aberto: a música vai para ele no começo e
 //! volta para o Unjam no fim.
 use super::{Fonte, Nucleo};
+use crate::bastidores;
 use crate::erro::Erro;
 use crate::programa::{Item, Jam};
 use crate::registro::Tipo;
@@ -83,7 +84,8 @@ impl Nucleo {
             }
         };
         if !certo {
-            // O Spotify fica aberto: a pessoa precisa dele para fazer à mão.
+            // O Spotify fica aberto e à vista: a pessoa precisa dele para fazer à mão.
+            bastidores::mostrar();
             self.quadro().abriu_spotify = false;
             let texto = "não deu para ligar sozinho. No Spotify, clique no ícone de aparelhos, \
                          embaixo, à direita, e escolha “Unjam”";

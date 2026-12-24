@@ -111,6 +111,8 @@ impl eframe::App for Janela {
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        // Fechado no meio da Jam, o Spotify segue tocando: ele precisa voltar a aparecer.
+        crate::bastidores::mostrar();
         if let Sessao::Aberta(tela) = &self.sessao {
             let nucleo = tela.nucleo.clone();
             // Fechar no meio não deixa a limpeza da fila pela metade.
