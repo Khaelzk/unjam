@@ -6,6 +6,7 @@ Um player de Spotify para Windows, feito em Rust, com uma fila de Jam que não s
 - Cria e encerra a Jam, e mostra a fila de verdade: o que você pediu fica separado do que vem depois.
 - 15 temas, cor de destaque livre, céu estrelado e disco de vinil.
 - Playlists na ordem que você quiser.
+- “Está ouvindo”: o que as pessoas que você segue ouvem agora. Vem desligado.
 - Teclas de mídia do teclado.
 - Painéis flutuantes iguais aos do FluentFlyout: a música, a próxima, as travas do teclado, o volume com mixer e um widget com ondas na barra de tarefas.
 
@@ -23,6 +24,15 @@ Para atualizar, clique na seta no alto do app. Ele avisa quando sai uma versão 
 
 O login e as chaves ficam só no seu PC, em `%APPDATA%\spotirust` e `%LOCALAPPDATA%\Unjam`. Não mande essas pastas para ninguém: elas dão acesso à sua conta.
 
+## “Está ouvindo”
+
+O Spotify não libera essa lista para outros programas. Para mostrar os amigos, o Unjam entra na sua conta do mesmo jeito que o Spotify do computador. Isso pode ir contra as regras do Spotify e parar de funcionar um dia, por isso só liga se você pedir.
+
+- Para ligar, clique no ícone de pessoas, embaixo à direita, e autorize no navegador.
+- Para desligar, use os três pontinhos do painel. A autorização é apagada do seu PC.
+- Só aparece quem você segue e deixou a atividade visível no Spotify.
+- A lista não é guardada nem mandada para ninguém.
+
 ## Compilar
 
 Com o [Rust](https://rustup.rs) instalado:
@@ -35,6 +45,7 @@ cargo run --release
 
 - Cores e ideias de efeitos: [Spicetify Themes](https://github.com/spicetify/spicetify-themes) ([licença](ui/Temas-licenca.txt)).
 - Painéis flutuantes: refeitos em Rust a partir do [FluentFlyout](https://github.com/unchihugo/FluentFlyout), de The FluentFlyout Authors. O jeito de esconder o volume do Windows vem do [HideVolumeOSD](https://github.com/gpkgpk/HideVolumeOSD), de gpkgpk. Os dois usam a GPL-3.0.
+- “Está ouvindo”: o caminho até a lista vem do [Spotifast](https://github.com/crmne/spotifast), de Carmine Paolino, e a conexão usa a [librespot](https://github.com/librespot-org/librespot). Os dois usam a licença MIT.
 - Ícones dos painéis: [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons), da Microsoft ([licença](ui/Fluent-licenca.txt)).
 - Letra: [Inter](https://rsms.me/inter/) ([licença](ui/Inter-licenca.txt)).
 
