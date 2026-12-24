@@ -211,7 +211,7 @@ impl Capas {
     }
 }
 
-const NITIDA: TextureOptions = TextureOptions {
+pub const NITIDA: TextureOptions = TextureOptions {
     mipmap_mode: Some(TextureFilter::Linear),
     ..TextureOptions::LINEAR
 };

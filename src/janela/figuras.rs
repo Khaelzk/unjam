@@ -1,14 +1,20 @@
-//! As figuras do passo a passo: as páginas do Spotify desenhadas, com números onde a pessoa mexe.
-//! As cores são as do site, e não as do tema, para a pessoa reconhecer a página.
+//! As figuras do passo a passo: as páginas do Spotify, com números onde a pessoa mexe. Duas são
+//! fotos do site, já preenchidas com o exemplo; as outras são desenhadas, nas cores do site.
+use super::capas::NITIDA;
 use super::tema::{self, Icone};
-use crate::auth::REDIRECT_URI;
 use eframe::egui::{
-    Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Role, Sense, Stroke, StrokeKind,
-    Ui, Vec2, WidgetInfo, vec2,
+    Align2, Color32, ColorImage, CornerRadius, FontId, Id, Painter, Pos2, Rect, Role, Sense,
+    Stroke, StrokeKind, TextureHandle, Ui, Vec2, WidgetInfo, epaint::RectShape, pos2, vec2,
 };
 
+/// As fotos das páginas. O que está escrito nelas tem que ser o mesmo que o app manda copiar.
+const FOTO_CRIAR_APP: &[u8] = include_bytes!("../../ui/criar-app.png");
+const FOTO_CLIENT_ID: &[u8] = include_bytes!("../../ui/client-id.png");
+
 /// O tamanho em que as figuras são pensadas; na janela elas crescem ou encolhem por igual.
-pub const TAMANHO: Vec2 = vec2(460.0, 476.0);
+const TAMANHO: Vec2 = vec2(460.0, 476.0);
+/// A altura da barra do navegador, no alto da figura.
+const BARRA: f32 = 32.0;
 /// O que a pessoa põe no formulário.
 pub const NOME: &str = "Unjam";
 pub const DESCRICAO: &str = "Meu player de música";
@@ -17,7 +23,6 @@ const PAGINA: Color32 = Color32::WHITE;
 const CAIXA: Color32 = Color32::from_rgb(0xf5, 0xf5, 0xf5);
 const LETRA: Color32 = Color32::from_rgb(0x12, 0x12, 0x12);
 const CLARA: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
-const LINHA: Color32 = Color32::from_rgb(0x7c, 0x7c, 0x7c);
 const ROXO: Color32 = Color32::from_rgb(0x3a, 0x0c, 0xf2);
 const LILAS: Color32 = Color32::from_rgb(0xe5, 0xdc, 0xfd);
 const VERDE: Color32 = Color32::from_rgb(0x1e, 0xd7, 0x60);
@@ -30,6 +35,18 @@ pub enum Figura {
     ClientId,
     Chave,
     Autorizar,
+}
+
+impl Figura {
+    pub fn tamanho(self) -> Vec2 {
+        // As medidas das fotos, em pontos da imagem.
+        let foto = match self {
+            Figura::CriarApp => vec2(678.0, 754.0),
+            Figura::ClientId => vec2(717.0, 622.0),
+            _ => return TAMANHO,
+        };
+        vec2(TAMANHO.x, BARRA + foto.y * TAMANHO.x / foto.x)
+    }
 }
 
 /// Uma bolinha com número, igual no texto e na figura.
@@ -48,11 +65,12 @@ pub fn desenhar(ui: &Ui, onde: Rect, figura: Figura) {
         Figura::Chave => "Figura: a página da chave do player",
         Figura::Autorizar => "Figura: a página de aceitar",
     };
-    let r = ui.interact(onde, eframe::egui::Id::unique(nome), Sense::hover());
+    let r = ui.interact(onde, Id::unique(nome), Sense::hover());
     r.widget_info(|| WidgetInfo::labeled(Role::Image, true, nome));
     let f = Folha {
         p: ui.painter().clone(),
         canto: onde.min,
+        tamanho: figura.tamanho(),
         escala: onde.width() / TAMANHO.x,
     };
     match figura {
@@ -64,10 +82,11 @@ pub fn desenhar(ui: &Ui, onde: Rect, figura: Figura) {
     }
 }
 
-/// Desenha com as medidas de `TAMANHO`.
+/// Desenha com as medidas de `Figura::tamanho`.
 struct Folha {
     p: Painter,
     canto: Pos2,
+    tamanho: Vec2,
     escala: f32,
 }
 
@@ -115,9 +134,9 @@ impl Folha {
 
     /// A janela do navegador, com o endereço no alto.
     fn navegador(&self, endereco: &str, pagina: Color32) {
-        let tudo = self.espaco(0.0, 0.0, TAMANHO.x, TAMANHO.y);
+        let tudo = self.espaco(0.0, 0.0, self.tamanho.x, self.tamanho.y);
         self.cheia(tudo, 14.0, pagina);
-        let alto = self.espaco(0.0, 0.0, TAMANHO.x, 32.0);
+        let alto = self.espaco(0.0, 0.0, TAMANHO.x, BARRA);
         let canto = (14.0 * self.escala) as u8;
         let cantos = CornerRadius {
             nw: canto,
@@ -136,16 +155,32 @@ impl Folha {
         self.a_esquerda(78.0, 16.0, endereco, tema::normal(11.0), CLARA);
     }
 
-    fn marcado(&self, x: f32, y: f32, texto: &str, sim: bool) -> Rect {
-        let quadrado = self.espaco(x, y - 6.0, 12.0, 12.0);
-        if sim {
-            self.cheia(quadrado, 2.5, ROXO);
-            tema::icone(&self.p, quadrado, Icone::Certo, Color32::WHITE);
-        } else {
-            self.contorno(quadrado, 2.5, LINHA);
-        }
-        self.a_esquerda(x + 19.0, y, texto, tema::normal(10.5), LETRA);
-        quadrado
+    /// Põe a foto de uma página embaixo da barra do navegador. Devolve quanto vale, na figura, um
+    /// ponto da foto.
+    fn foto(&self, nome: &'static str, bytes: &[u8]) -> f32 {
+        let (ctx, id) = (self.p.ctx(), Id::unique(nome));
+        let guardada = ctx.data(|d| d.get_temp::<TextureHandle>(id));
+        let foto = guardada.unwrap_or_else(|| {
+            let imagem = image::load_from_memory(bytes).expect("a foto vem junto com o app");
+            let imagem = imagem.to_rgba8();
+            let lados = [imagem.width() as usize, imagem.height() as usize];
+            let imagem = ColorImage::from_rgba_unmultiplied(lados, &imagem);
+            let foto = ctx.load_texture(nome, imagem, NITIDA);
+            ctx.data_mut(|d| d.insert_temp(id, foto.clone()));
+            foto
+        });
+        let onde = self.espaco(0.0, BARRA, TAMANHO.x, self.tamanho.y - BARRA);
+        let canto = (14.0 * self.escala) as u8;
+        let cantos = CornerRadius {
+            nw: 0,
+            ne: 0,
+            sw: canto,
+            se: canto,
+        };
+        let tudo = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+        let foto_inteira = RectShape::filled(onde, cantos, Color32::WHITE);
+        self.p.add(foto_inteira.with_texture(foto.id(), tudo));
+        TAMANHO.x / foto.resolution_vec2().x
     }
 
     fn botao(&self, onde: Rect, texto: &str, fundo: Color32, cor: Color32) {
@@ -156,101 +191,28 @@ impl Folha {
 
     fn criar_app(&self) {
         self.navegador("developer.spotify.com/dashboard/create", PAGINA);
-        self.a_esquerda(22.0, 55.0, "Create app", tema::titulo(20.0), LETRA);
-        let mut y = 76.0;
-        for (nome, valor, qual) in [
-            ("App name *", NOME, 1),
-            ("App description *", DESCRICAO, 2),
-            ("Website", "", 0),
-            ("Redirect URI *", REDIRECT_URI, 3),
+        let ponto = self.foto("foto-criar-app", FOTO_CRIAR_APP);
+        // Onde está cada coisa na foto: esquerda, alto, largura, altura e o arredondado.
+        for (qual, [x, y, largura, altura, raio]) in [
+            (1, [44.0, 212.0, 590.0, 38.0, 3.0]),
+            (2, [44.0, 285.0, 590.0, 53.0, 3.0]),
+            (4, [570.0, 556.0, 63.0, 38.0, 19.0]),
+            (3, [44.0, 556.0, 517.0, 38.0, 3.0]),
+            (5, [43.0, 651.0, 13.0, 13.0, 3.0]),
+            (6, [24.0, 704.0, 80.0, 38.0, 19.0]),
         ] {
-            self.cheia(self.espaco(20.0, y, 420.0, 54.0), 4.0, CAIXA);
-            self.a_esquerda(30.0, y + 9.5, nome, tema::forte(10.0), LETRA);
-            let campo = self.espaco(30.0, y + 23.0, 400.0, 24.0);
-            self.cheia(campo, 3.0, Color32::WHITE);
-            self.contorno(campo, 3.0, LINHA);
-            self.a_esquerda(40.0, y + 34.5, valor, tema::normal(11.5), LETRA);
-            if qual > 0 {
-                self.marca(campo, 3.0, qual);
-            } else {
-                let vazio = "(deixe vazio)";
-                self.a_esquerda(40.0, y + 34.5, vazio, tema::normal(11.0), CLARA);
-            }
-            y += 60.0;
+            let [x, y, largura, altura] = [x, y, largura, altura].map(|v| v * ponto);
+            let onde = self.espaco(x, BARRA + y, largura, altura);
+            self.marca(onde, raio * ponto, qual);
         }
-        self.cheia(self.espaco(20.0, y, 420.0, 70.0), 4.0, CAIXA);
-        let pergunta = "Which API/SDKs are you planning to use?";
-        self.a_esquerda(30.0, y + 12.0, pergunta, tema::forte(10.0), LETRA);
-        let web = self.marcado(34.0, y + 32.0, "Web API", true);
-        self.marcado(34.0, y + 53.0, "Web Playback SDK", false);
-        self.marcado(240.0, y + 32.0, "Ads API", false);
-        self.marcado(240.0, y + 53.0, "iOS", false);
-        self.marca(web, 2.5, 4);
-        y += 76.0;
-        self.cheia(self.espaco(20.0, y, 420.0, 30.0), 4.0, CAIXA);
-        let termos = "I understand and agree with Spotify's Developer Terms…";
-        let termos = self.marcado(34.0, y + 15.0, termos, true);
-        self.marca(termos, 2.5, 4);
-        y += 39.0;
-        let salvar = self.espaco(22.0, y, 66.0, 28.0);
-        self.botao(salvar, "Save", ROXO, Color32::WHITE);
-        self.a_esquerda(112.0, y + 14.0, "Cancel", tema::medio(11.5), CLARA);
-        self.marca(salvar, 14.0, 5);
     }
 
     fn client_id(&self) {
         self.navegador("developer.spotify.com/dashboard", PAGINA);
-        // Em cima, a página do app; embaixo, a que abre no "Settings".
-        let foto = self.espaco(22.0, 52.0, 26.0, 26.0);
-        self.cheia(foto, 6.0, ROXO);
-        let (meio, branco) = (Align2::CENTER_CENTER, Color32::WHITE);
-        self.texto(foto.center(), meio, "U", tema::forte(14.0), branco);
-        self.a_esquerda(58.0, 65.0, "Home", tema::titulo(19.0), LETRA);
-        let ajustes = self.espaco(352.0, 50.0, 84.0, 30.0);
-        self.contorno(ajustes, 15.0, ROXO);
-        self.texto(ajustes.center(), meio, "Settings", tema::forte(11.5), ROXO);
-        self.marca(ajustes, 15.0, 1);
-        let vazio = self.espaco(22.0, 94.0, 416.0, 56.0);
-        self.cheia(vazio, 6.0, CAIXA);
-        self.texto(vazio.center(), meio, "No data", tema::forte(12.0), LETRA);
-
-        let risco = self.espaco(0.0, 166.0, TAMANHO.x, 1.0);
-        self.cheia(risco, 0.0, Color32::from_gray(0xdd));
-        self.a_esquerda(22.0, 192.0, "Settings", tema::titulo(19.0), LETRA);
-        let abas = [("Basic Information", 22.0), ("User Management", 140.0)];
-        for (i, (aba, x)) in abas.into_iter().enumerate() {
-            let cor = if i == 0 { LETRA } else { CLARA };
-            self.a_esquerda(x, 220.0, aba, tema::forte(10.5), cor);
-        }
-        self.cheia(self.espaco(22.0, 230.0, 92.0, 2.0), 1.0, LETRA);
-
-        self.contorno(self.espaco(22.0, 246.0, 416.0, 118.0), 6.0, ROXO);
-        self.a_esquerda(34.0, 263.0, "Client ID", tema::medio(11.0), LETRA);
-        self.cheia(self.espaco(34.0, 275.0, 392.0, 32.0), 3.0, LILAS);
-        let exemplo = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
-        self.a_esquerda(44.0, 291.0, exemplo, tema::forte(12.0), LETRA);
-        let copiar = self.espaco(282.0, 279.0, 24.0, 24.0);
-        for (x, y) in [(291.0, 283.0), (286.0, 288.0)] {
-            let folha = self.espaco(x, y, 11.0, 11.0);
-            self.cheia(folha, 1.5, LILAS);
-            self.contorno(folha, 1.5, ROXO);
-        }
-        self.marca(copiar, 4.0, 2);
-        self.a_esquerda(34.0, 324.0, "App Status", tema::medio(11.0), LETRA);
-        self.a_esquerda(34.0, 346.0, "View client secret", tema::normal(11.0), ROXO);
-        let aviso = "não precisa deste";
-        self.a_esquerda(140.0, 346.0, aviso, tema::normal(10.5), CLARA);
-
-        self.contorno(self.espaco(22.0, 376.0, 416.0, 82.0), 6.0, ROXO);
-        for (i, (nome, valor)) in [("App name", NOME), ("Redirect URIs", REDIRECT_URI)]
-            .into_iter()
-            .enumerate()
-        {
-            let y = 396.0 + 32.0 * i as f32;
-            self.a_esquerda(34.0, y + 2.0, nome, tema::medio(11.0), LETRA);
-            self.cheia(self.espaco(130.0, y - 10.0, 296.0, 24.0), 3.0, LILAS);
-            self.a_esquerda(140.0, y + 2.0, valor, tema::forte(11.0), LETRA);
-        }
+        let ponto = self.foto("foto-client-id", FOTO_CLIENT_ID);
+        let [x, y, lado] = [660.0, 417.0, 32.0].map(|v| v * ponto);
+        let copiar = self.espaco(x, BARRA + y, lado, lado);
+        self.marca(copiar, 4.0, 1);
     }
 
     fn chave(&self) {

@@ -15,7 +15,7 @@ const MEUS_APPS: &str = "https://developer.spotify.com/dashboard";
 const BAIXAR_SPOTIFY: &str = "https://www.spotify.com/download/windows/";
 
 const LARGURA: f32 = 1000.0;
-const ALTURA: f32 = 650.0;
+const ALTURA: f32 = 690.0;
 const FOLGA: f32 = 28.0;
 const TOPO: f32 = 74.0;
 const PE: f32 = 68.0;
@@ -285,9 +285,17 @@ impl Tutorial {
         let tudo = ui.max_rect();
         let largura = tudo.width() - 12.0;
         let lado_a_lado = tudo.width() >= LADO_A_LADO;
+        let figura = match self.passo {
+            Passo::Comeco => Figura::Caminho,
+            Passo::CriarApp => Figura::CriarApp,
+            Passo::ClientId => Figura::ClientId,
+            Passo::Player => Figura::Chave,
+            Passo::Entrar => Figura::Autorizar,
+        };
+        let tamanho = figura.tamanho();
         let da_figura = match lado_a_lado {
             true => largura * 0.48,
-            false => largura.min(figuras::TAMANHO.x),
+            false => largura.min(tamanho.x),
         };
         let do_texto = if lado_a_lado {
             largura - da_figura - FOLGA
@@ -311,15 +319,7 @@ impl Tutorial {
             true => pos2(origem.x + do_texto + FOLGA, origem.y),
             false => pos2(origem.x, fim + 6.0),
         };
-        let tamanho = figuras::TAMANHO * (da_figura / figuras::TAMANHO.x);
-        let figura = match self.passo {
-            Passo::Comeco => Figura::Caminho,
-            Passo::CriarApp => Figura::CriarApp,
-            Passo::ClientId => Figura::ClientId,
-            Passo::Player => Figura::Chave,
-            Passo::Entrar => Figura::Autorizar,
-        };
-        let espaco = Rect::from_min_size(canto, tamanho);
+        let espaco = Rect::from_min_size(canto, tamanho * (da_figura / tamanho.x));
         figuras::desenhar(ui, espaco, figura);
         let tudo = espaco.with_min_x(origem.x);
         let tudo = tudo.with_min_y(origem.y);
@@ -373,11 +373,12 @@ impl Tutorial {
             self.copiar(c, Some(i + 1), nome, valor);
         }
         c.y += 4.0;
-        c.instrucao(4, "Marque “Web API” e a caixa dos termos, embaixo.");
-        c.instrucao(5, "Clique em “Save”.");
+        c.instrucao(4, "Clique em “Add”, ao lado do endereço.");
+        c.instrucao(5, "Marque a caixa dos termos.");
+        c.instrucao(6, "Clique em “Save”.");
         c.dica(
-            "Abriu uma lista de apps? Clique em “Create app”. Apareceu um botão “Add” ao lado do \
-             endereço? Clique nele antes do “Save”.",
+            "“Website” pode ficar vazio. Abriu uma lista de apps? Clique em “Create app”. Se \
+             aparecer “Web API”, marque também.",
         );
     }
 
@@ -398,12 +399,12 @@ impl Tutorial {
 
     fn colar_client_id(&mut self, c: &mut Coluna) -> bool {
         c.titulo("Copie o Client ID");
-        c.instrucao(1, "Na página do app que você criou, clique em “Settings”.");
+        c.dizer("Ele fica na página do app que você acabou de criar.");
         c.instrucao(
-            2,
+            1,
             "Clique no quadradinho ao lado do “Client ID” para copiar.",
         );
-        c.instrucao(3, "Volte aqui e clique em “Colar”.");
+        c.instrucao(2, "Volte aqui e clique em “Colar”.");
         c.y += 4.0;
         let enter = c.campo("client-id", "Client ID", &mut self.client_id, false);
         let certo = e_client_id(&self.client_id);
@@ -461,8 +462,8 @@ impl Tutorial {
         c.y += 4.0;
         c.dizer("Deu erro no navegador?");
         c.dica(
-            "“Invalid redirect URI”: o endereço do passo 2 ficou diferente. Em “Settings”, clique \
-             em “Edit”, cole de novo e salve.",
+            "“Invalid redirect URI”: o endereço do passo 2 ficou diferente. Na página do seu app, \
+             clique em “Edit”, cole de novo, clique em “Add” e salve.",
         );
         self.copiar(c, None, "Redirect URI", REDIRECT_URI);
         c.y += 6.0;
