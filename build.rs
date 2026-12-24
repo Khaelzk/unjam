@@ -14,6 +14,7 @@ fn main() {
         .set("ProductName", "Unjam")
         .set("FileDescription", "Unjam, um player de Spotify")
         .set("CompanyName", "Khaelzk")
+        .set("LegalCopyright", "GPL-3.0-or-later")
         .set("OriginalFilename", "Unjam.exe")
         .set("Comments", "https://github.com/Khaelzk/unjam")
         // Sem dizer que conhece o Windows 10, o programa não consegue pôr nada na barra de tarefas.

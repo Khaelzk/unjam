@@ -34,4 +34,8 @@ cargo run --release
 - Cores e ideias de efeitos: [Spicetify Themes](https://github.com/spicetify/spicetify-themes) ([licença](ui/Temas-licenca.txt)).
 - Letra: [Inter](https://rsms.me/inter/) ([licença](ui/Inter-licenca.txt)).
 
+## Licença
+
+[GPL-3.0](LICENSE) ou posterior. Você pode usar, copiar e mudar o Unjam. Se distribuir a sua versão, ela precisa ter a mesma licença e o código aberto.
+
 O Unjam não é feito pelo Spotify nem tem ligação com ele.
