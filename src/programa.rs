@@ -32,6 +32,8 @@ const LIMITE_ABRIR: Duration = Duration::from_secs(60);
 /// Quanto esperar o Spotify mostrar que um pedido aconteceu.
 const LIMITE_ACONTECER: Duration = Duration::from_secs(20);
 const ENTRE_OLHADAS: Duration = Duration::from_millis(400);
+/// Quanto esperar depois de uma recusa para pedir a música de novo.
+const ENTRE_PEDIDOS: Duration = Duration::from_secs(1);
 /// Parado, o Spotify pode não se dizer ativo mesmo depois de receber a música.
 const LIMITE_ATIVAR: Duration = Duration::from_secs(5);
 /// Quanto esperar o Spotify fechar por bem antes de encerrar o programa.
@@ -348,7 +350,8 @@ impl Programa {
         direto.await.map(drop).map_err(junto)
     }
 
-    /// Passa a música para o aparelho que `serve`, e espera ele assumir.
+    /// Passa a música para o aparelho que `serve`, e espera ele assumir. Uma recusa não encerra:
+    /// recém-aberto, o Spotify pode aceitar logo depois.
     async fn passar_para(
         &self,
         serve: impl Fn(&Vizinho) -> bool,
@@ -356,24 +359,28 @@ impl Programa {
     ) -> Result<(), Erro> {
         let desde = Instant::now();
         let mut pedido_em: Option<Instant> = None;
+        let mut recusa: Option<(Instant, Erro)> = None;
         loop {
             let vizinhos = self.vizinhos().await?;
             if let Some(v) = vizinhos.iter().find(|v| serve(v)) {
                 if v.is_active {
                     return Ok(());
                 }
+                let ha_pouco = |(quando, _): &(Instant, Erro)| quando.elapsed() < ENTRE_PEDIDOS;
                 match pedido_em {
-                    None => {
-                        self.pedir_musica(v, internet).await?;
-                        pedido_em = Some(Instant::now());
-                    }
+                    None if recusa.as_ref().is_some_and(ha_pouco) => {}
+                    None => match self.pedir_musica(v, internet).await {
+                        Ok(()) => pedido_em = Some(Instant::now()),
+                        Err(e) => recusa = Some((Instant::now(), e)),
+                    },
                     Some(quando) if quando.elapsed() > LIMITE_ATIVAR => return Ok(()),
                     Some(_) => {}
                 }
             }
             if desde.elapsed() > LIMITE_ACONTECER {
                 let texto = "o Spotify não achou o aparelho para onde passar a música";
-                return Err(Erro::Programa(texto.into()));
+                let sumido = || Erro::Programa(texto.into());
+                return Err(recusa.map_or_else(sumido, |(_, e)| e));
             }
             sleep(ENTRE_OLHADAS).await;
         }
