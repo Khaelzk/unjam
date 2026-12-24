@@ -22,17 +22,21 @@ const INTEIRA: u32 = 640;
 const DE_300: &str = "/ab67616d00001e02";
 const DE_640: &str = "/ab67616d0000b273";
 const DE_UMA_VEZ: usize = 8;
-/// Acima disto, as que não aparecem há um tempo são descartadas.
-const MUITAS: usize = 350;
+/// Quanto as imagens guardadas podem pesar juntas, em bytes. Acima disto, saem as que não aparecem
+/// há mais tempo.
+const PESO_MAXIMO: usize = 48 << 20;
 /// Os painéis flutuantes só mostram a da música atual, e menor.
-const DOS_PAINEIS: (u32, usize) = (180, 6);
-const ESQUECE_APOS: f64 = 20.0;
+const DOS_PAINEIS: (u32, usize) = (180, 2 << 20);
+/// Vista há menos segundos que isto, a capa ainda pode estar na tela.
+const NA_TELA: f64 = 2.0;
 
 struct Pronta {
     textura: TextureHandle,
     cor: Color32,
     /// Só da grande: embaçada e muito embaçada.
     borroes: Option<[TextureHandle; 2]>,
+    /// Em bytes, com as metades que a placa de vídeo guarda para diminuir sem serrilhar.
+    peso: usize,
 }
 
 enum Situacao {
@@ -72,14 +76,14 @@ pub struct Capas {
     ctx: Context,
     nucleo: Arc<Nucleo>,
     grande: u32,
-    muitas: usize,
+    peso_maximo: usize,
 }
 
 impl Capas {
     pub fn nova(ctx: Context, tarefas: Handle, nucleo: Arc<Nucleo>) -> Capas {
         Capas {
             grande: GRANDE,
-            muitas: MUITAS,
+            peso_maximo: PESO_MAXIMO,
             mapa: Arc::default(),
             vez: Arc::new(Semaphore::new(DE_UMA_VEZ)),
             tarefas,
@@ -89,10 +93,10 @@ impl Capas {
     }
 
     pub fn dos_paineis(ctx: Context, tarefas: Handle, nucleo: Arc<Nucleo>) -> Capas {
-        let (grande, muitas) = DOS_PAINEIS;
+        let (grande, peso_maximo) = DOS_PAINEIS;
         Capas {
             grande,
-            muitas,
+            peso_maximo,
             ..Capas::nova(ctx, tarefas, nucleo)
         }
     }
@@ -247,9 +251,7 @@ impl Capas {
                 _ => None,
             };
         }
-        if mapa.len() > self.muitas {
-            mapa.retain(|_, c| agora - c.usada_em < ESQUECE_APOS);
-        }
+        aliviar(&mut mapa, self.peso_maximo, agora);
         let nova = Capa {
             situacao: Situacao::Baixando,
             chegou_em: None,
@@ -280,6 +282,7 @@ impl Capas {
             };
             let situacao = match pronta {
                 Some((imagem, cor, borroes)) => Situacao::Pronta(Pronta {
+                    peso: size_of_val(imagem.pixels()) * 4 / 3,
                     textura: ctx.load_texture("capa", imagem, NITIDA),
                     cor,
                     borroes: borroes
@@ -294,6 +297,33 @@ impl Capas {
             drop(mapa);
             ctx.request_repaint();
         });
+    }
+}
+
+/// Solta as capas que não aparecem há mais tempo, até as outras caberem no limite. As que falharam
+/// também saem, e são pedidas de novo quando aparecerem.
+fn aliviar(mapa: &mut HashMap<Chave, Capa>, peso_maximo: usize, agora: f64) {
+    let fora = |c: &Capa| agora - c.usada_em > NA_TELA;
+    mapa.retain(|_, c| !(fora(c) && matches!(c.situacao, Situacao::Falhou)));
+    let pesa = |c: &Capa| match &c.situacao {
+        Situacao::Pronta(p) => p.peso,
+        _ => 0,
+    };
+    let mut peso: usize = mapa.values().map(pesa).sum();
+    if peso <= peso_maximo {
+        return;
+    }
+    let mut velhas: Vec<(f64, Chave)> = mapa
+        .iter()
+        .filter(|(_, c)| fora(c) && pesa(c) > 0)
+        .map(|(chave, c)| (c.usada_em, chave.clone()))
+        .collect();
+    velhas.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (_, chave) in velhas {
+        if peso <= peso_maximo {
+            break;
+        }
+        peso -= mapa.remove(&chave).as_ref().map_or(0, pesa);
     }
 }
 
