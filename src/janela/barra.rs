@@ -310,8 +310,8 @@ impl Tela {
 
         let espaco = ocupar(34.0);
         let aberta = match muito_estreita {
-            true => self.fila_aberta,
-            false => !self.fila_escondida,
+            true => self.lado_aberto,
+            false => !self.lado_escondido,
         };
         let rotulo = if aberta { "Fechar fila" } else { "Abrir fila" };
         let mut botao = BotaoIcone::novo(Icone::Fila, rotulo);
@@ -329,8 +329,8 @@ impl Tela {
             .clicked()
         {
             match muito_estreita {
-                true => self.fila_aberta = !aberta,
-                false => self.fila_escondida = aberta,
+                true => self.lado_aberto = !aberta,
+                false => self.lado_escondido = aberta,
             }
         }
 

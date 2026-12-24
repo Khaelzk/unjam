@@ -45,8 +45,9 @@ use tokio::runtime::Handle;
 
 const FOTO: &[u8] = include_bytes!("../../ui/icone.png");
 const ALTURA_BARRA: f32 = 88.0;
-const LARGURA_FILA: f32 = 320.0;
-/// Abaixo destas larguras, a lateral vira ícones e a fila abre no lugar das músicas.
+const LARGURA_LADO: f32 = 320.0;
+/// Abaixo destas larguras, a lateral vira ícones e o painel da direita abre no lugar das
+/// músicas.
 const ESTREITA: f32 = 1080.0;
 const MUITO_ESTREITA: f32 = 860.0;
 const AVISO_DURA: f64 = 5.0;
@@ -200,9 +201,9 @@ struct Tela {
     /// A música da fila que está sendo arrastada: o número e onde ela foi segurada.
     levando: Option<(u64, f32)>,
     /// Em janela estreita, a fila está no lugar das músicas.
-    fila_aberta: bool,
+    lado_aberto: bool,
     /// Em janela larga, a pessoa fechou o painel da fila.
-    fila_escondida: bool,
+    lado_escondido: bool,
     /// A chave do player, enquanto é colada.
     chave: String,
     /// A pessoa dispensou o convite para preparar o player.
@@ -305,8 +306,8 @@ impl Tela {
             expulsar: None,
             encerrar: None,
             levando: None,
-            fila_aberta: false,
-            fila_escondida: false,
+            lado_aberto: false,
+            lado_escondido: false,
             chave: String::new(),
             agora_nao: false,
             ligar_a_conta: false,
@@ -424,14 +425,14 @@ impl Tela {
             self.diario(ui, diario);
             paineis.push(diario);
         }
-        let ao_lado = !muito_estreita && !self.fila_escondida;
+        let ao_lado = !muito_estreita && !self.lado_escondido;
         if ao_lado {
-            let fila = centro.with_min_x(centro.right() - LARGURA_FILA);
+            let fila = centro.with_min_x(centro.right() - LARGURA_LADO);
             centro.max.x = fila.left() - tema::VAO;
             self.fila(ui, fila);
             paineis.push(fila);
         }
-        if muito_estreita && self.fila_aberta {
+        if muito_estreita && self.lado_aberto {
             self.fila(ui, centro);
         } else {
             if !ao_lado {

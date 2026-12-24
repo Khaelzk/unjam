@@ -259,11 +259,11 @@ impl Tela {
                 Aba::nova("Artistas que você mais ouve", Fonte::Artistas),
                 Aba::nova("Seus álbuns", Fonte::Albuns),
             ];
-            self.fila_aberta = false;
+            self.lado_aberto = false;
             return self.abrir(Vista::nova("Início", icone, prateleiras));
         }
         if icone == Icone::Paineis {
-            self.fila_aberta = false;
+            self.lado_aberto = false;
             // Não há nada a buscar no Spotify.
             let vazia = Aba {
                 proximo: None,
@@ -278,7 +278,7 @@ impl Tela {
             Icone::Discos => ("Seus álbuns", Fonte::Albuns),
             _ => ("Músicas curtidas", Fonte::Curtidas),
         };
-        self.fila_aberta = false;
+        self.lado_aberto = false;
         self.abrir(Vista::nova(titulo, icone, vec![Aba::nova("", fonte)]));
     }
 
@@ -294,7 +294,7 @@ impl Tela {
         vista.detalhe.clone_from(&playlist.dono);
         vista.capa.clone_from(&playlist.capa);
         vista.contexto = Some(format!("spotify:playlist:{}", playlist.id));
-        self.fila_aberta = false;
+        self.lado_aberto = false;
         self.abrir(vista);
         self.voar_para_o_cabecalho(origem);
     }
@@ -330,7 +330,7 @@ impl Tela {
         vista.capa.clone_from(&cartao.capa);
         vista.contexto = Some(contexto.clone());
         vista.redonda = cartao.tipo == Tipo::Artista;
-        self.fila_aberta = false;
+        self.lado_aberto = false;
         self.abrir(vista);
         self.voar_para_o_cabecalho(origem);
         if cartao.tipo == Tipo::Artista && cartao.capa.is_none() {

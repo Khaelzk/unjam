@@ -139,7 +139,7 @@ impl Tela {
             if self.atalho(ui, linha, icone, nome, escolhida, estreita) {
                 match icone {
                     Icone::Busca => {
-                        self.fila_aberta = false;
+                        self.lado_aberto = false;
                         ui.memory_mut(|m| m.request_focus(acervo::campo_busca()));
                     }
                     _ => self.abrir_atalho(Icone::Casa),
