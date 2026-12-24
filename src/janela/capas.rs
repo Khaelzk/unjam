@@ -14,9 +14,13 @@ use std::sync::{Arc, Mutex};
 use tokio::runtime::Handle;
 use tokio::sync::Semaphore;
 
-/// Lado em pixels: na lista e no cabeçalho.
+/// Lado em pixels: na lista, no cabeçalho e no painel da música.
 const PEQUENA: u32 = 112;
 const GRANDE: u32 = 360;
+const INTEIRA: u32 = 640;
+/// O começo do endereço das capas de disco com 300 pixels e o das mesmas com 640.
+const DE_300: &str = "/ab67616d00001e02";
+const DE_640: &str = "/ab67616d0000b273";
 const DE_UMA_VEZ: usize = 8;
 /// Acima disto, as que não aparecem há um tempo são descartadas.
 const MUITAS: usize = 350;
@@ -43,7 +47,23 @@ struct Capa {
     usada_em: f64,
 }
 
-type Chave = (String, bool);
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Medida {
+    Pequena,
+    Grande,
+    Inteira,
+}
+
+type Chave = (String, Medida);
+
+impl Medida {
+    fn para(lado: f32) -> Medida {
+        match lado > 72.0 {
+            true => Medida::Grande,
+            false => Medida::Pequena,
+        }
+    }
+}
 
 pub struct Capas {
     mapa: Arc<Mutex<HashMap<Chave, Capa>>>,
@@ -99,6 +119,20 @@ impl Capas {
         self.parte(p, onde, raio, url, nome, parte);
     }
 
+    /// Como `desenhar`, trocando pela imagem inteira assim que ela chega.
+    pub fn nitida(&self, p: &Painter, onde: Rect, raio: f32, url: Option<&str>, nome: &str) {
+        self.desenhar(p, onde, raio, url, nome, 1.0);
+        let Some(url) = url.filter(|_| onde.width() * self.ctx.pixels_per_point() > 300.0) else {
+            return;
+        };
+        let url = url.replace(DE_300, DE_640);
+        if let (Some(textura), forca) = self.chegada(Some(&url), Medida::Inteira) {
+            let tudo = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+            let tinta = Color32::WHITE.gamma_multiply(forca);
+            p.add(RectShape::filled(onde, raio, tinta).with_texture(textura.id(), tudo));
+        }
+    }
+
     fn parte(
         &self,
         p: &Painter,
@@ -111,7 +145,7 @@ impl Capas {
         if !p.clip_rect().intersects(onde) {
             return;
         }
-        let (textura, forca) = self.chegada(url, onde.width());
+        let (textura, forca) = self.chegada(url, Medida::para(onde.width()));
         if forca < 1.0 {
             p.rect_filled(onde, raio, tema::cores().sem_capa);
             let letra = nome.trim().chars().next().unwrap_or('–').to_uppercase();
@@ -132,10 +166,9 @@ impl Capas {
     }
 
     /// A imagem, se já veio, e quanto dela já apareceu.
-    fn chegada(&self, url: Option<&str>, lado: f32) -> (Option<TextureHandle>, f32) {
+    fn chegada(&self, url: Option<&str>, medida: Medida) -> (Option<TextureHandle>, f32) {
         let agora = self.ctx.input(|i| i.time);
-        let Some((textura, chegou_em)) = url.and_then(|url| self.pegar(url, lado > 72.0, agora))
-        else {
+        let Some((textura, chegou_em)) = url.and_then(|url| self.pegar(url, medida, agora)) else {
             return (None, 0.0);
         };
         let forca = ((agora - chegou_em) as f32 / 0.2).clamp(0.0, 1.0);
@@ -156,7 +189,7 @@ impl Capas {
         angulo: f32,
     ) {
         const LADOS: u32 = 64;
-        let (textura, forca) = self.chegada(url, raio * 2.0);
+        let (textura, forca) = self.chegada(url, Medida::para(raio * 2.0));
         if forca < 1.0 {
             let espaco = Rect::from_center_size(centro, Vec2::splat(raio * 2.0));
             self.desenhar(p, espaco, raio, None, nome, 1.0);
@@ -186,7 +219,7 @@ impl Capas {
     /// A cor mais presente na capa grande, quando ela já chegou.
     pub fn cor(&self, url: &str) -> Option<Color32> {
         let mapa = self.mapa.lock().unwrap_or_else(|e| e.into_inner());
-        match &mapa.get(&(url.to_owned(), true))?.situacao {
+        match &mapa.get(&(url.to_owned(), Medida::Grande))?.situacao {
             Situacao::Pronta(p) => Some(p.cor),
             _ => None,
         }
@@ -194,17 +227,17 @@ impl Capas {
 
     /// A capa embaçada, e muito embaçada, para ficar atrás dos painéis.
     pub fn borroes(&self, url: &str) -> Option<[TextureHandle; 2]> {
-        let _ = self.pegar(url, true, self.ctx.input(|i| i.time))?;
+        let _ = self.pegar(url, Medida::Grande, self.ctx.input(|i| i.time))?;
         let mapa = self.mapa.lock().unwrap_or_else(|e| e.into_inner());
-        match &mapa.get(&(url.to_owned(), true))?.situacao {
+        match &mapa.get(&(url.to_owned(), Medida::Grande))?.situacao {
             Situacao::Pronta(p) => p.borroes.clone(),
             _ => None,
         }
     }
 
-    fn pegar(&self, url: &str, grande: bool, agora: f64) -> Option<(TextureHandle, f64)> {
+    fn pegar(&self, url: &str, medida: Medida, agora: f64) -> Option<(TextureHandle, f64)> {
         let mut mapa = self.mapa.lock().unwrap_or_else(|e| e.into_inner());
-        let chave = (url.to_owned(), grande);
+        let chave = (url.to_owned(), medida);
         if let Some(capa) = mapa.get_mut(&chave) {
             capa.usada_em = agora;
             return match &capa.situacao {
@@ -231,12 +264,16 @@ impl Capas {
     fn baixar(&self, chave: Chave) {
         let nucleo = self.nucleo.clone();
         let (mapa, vez, ctx) = (self.mapa.clone(), self.vez.clone(), self.ctx.clone());
-        let lado = if chave.1 { self.grande } else { PEQUENA };
+        let lado = match chave.1 {
+            Medida::Pequena => PEQUENA,
+            Medida::Grande => self.grande,
+            Medida::Inteira => INTEIRA,
+        };
         self.tarefas.spawn(async move {
             let _vez = vez.acquire().await;
             let pronta = match nucleo.spotify.baixar(&chave.0).await {
                 Ok(bytes) => {
-                    let abrir = move || abrir(&bytes, lado, chave.1);
+                    let abrir = move || abrir(&bytes, lado, chave.1 == Medida::Grande);
                     tokio::task::spawn_blocking(abrir).await.ok().flatten()
                 }
                 Err(_) => None,
