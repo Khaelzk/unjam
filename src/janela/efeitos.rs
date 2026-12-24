@@ -51,7 +51,7 @@ impl Giro {
 impl Tela {
     /// Pede o próximo quadro de um efeito, menos com a janela minimizada ou coberta.
     fn animar(&self, ui: &Ui, espera: Duration) {
-        if ui.input(|i| i.viewport().visible()) != Some(false) {
+        if !self.coberta.sim && ui.input(|i| i.viewport().visible()) != Some(false) {
             self.ctx.request_repaint_after(espera);
         }
     }

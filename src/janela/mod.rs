@@ -6,6 +6,7 @@ mod amigos;
 mod aparencia;
 mod barra;
 mod capas;
+mod coberta;
 mod diario;
 mod efeitos;
 mod entrada;
@@ -30,6 +31,7 @@ use acervo::Vista;
 use agora::Agora;
 use amigos::{Amigos, Lado};
 use capas::Capas;
+use coberta::Coberta;
 use efeitos::Giro;
 use eframe::egui::{
     self, Align2, Color32, Context, Id, Key, LayerId, Modifiers, Order, PointerButton, Rect,
@@ -243,6 +245,7 @@ struct Tela {
     /// A playlist que está sendo arrastada e onde ela foi segurada.
     levando_playlist: Option<(String, f32)>,
     giro: Giro,
+    coberta: Coberta,
     atualizacao: Atualizacao,
 }
 
@@ -339,6 +342,7 @@ impl Tela {
             matiz: (0.0, 0.0, 0.0),
             levando_playlist: None,
             giro: Giro::default(),
+            coberta: Coberta::da(alca),
             atualizacao: Atualizacao::default(),
             nucleo,
             ctx,
@@ -405,6 +409,7 @@ impl Tela {
     fn mostrar(&mut self, ui: &mut Ui) {
         self.relogio.agora = ui.input(|i| i.time);
         self.relogio.mexendo = false;
+        self.coberta.conferir(self.relogio.agora);
         while let Ok(recado) = self.recados.1.try_recv() {
             recado(self);
         }
@@ -480,7 +485,7 @@ impl Tela {
 
         self.deslizes.arrumar(self.relogio.agora);
         let tocando = self.visao.tocando.as_ref().is_some_and(|t| t.tocando);
-        if self.relogio.mexendo {
+        if self.relogio.mexendo && !self.coberta.sim {
             self.ctx.request_repaint();
         } else {
             let espera = if tocando { 250 } else { 1000 };

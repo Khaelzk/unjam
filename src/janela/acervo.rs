@@ -1553,7 +1553,7 @@ impl Tela {
             let barra = Rect::from_min_size(pos2(x, centro.y + 8.0 - altura), vec2(3.0, altura));
             p.rect_filled(barra, 1.5, tema::cores().destaque);
         }
-        if tocando && !self.relogio.parado {
+        if tocando && !self.relogio.parado && !self.coberta.sim {
             let trinta_por_segundo = std::time::Duration::from_millis(33);
             self.ctx.request_repaint_after(trinta_por_segundo);
         }

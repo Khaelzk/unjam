@@ -477,6 +477,8 @@ impl Tela {
                 .request_repaint_after(Duration::from_millis(falta + 5));
         }
 
+        // Sem ninguém vendo, a luz passa de uma linha para a outra de uma vez.
+        let troca = if self.coberta.sim { 0.0 } else { 0.25 };
         let mut ir_para = None;
         let escopo = UiBuilder::new().max_rect(area).id_salt("versos");
         ui.scope_builder(escopo, |ui| {
@@ -501,7 +503,9 @@ impl Tela {
                         (_, true) => 0.7,
                         _ => 0.48,
                     };
-                    forca = ui.ctx().animate_value_with_time(id.with("luz"), alvo, 0.25);
+                    forca = ui
+                        .ctx()
+                        .animate_value_with_time(id.with("luz"), alvo, troca);
                     if r.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                         ir_para = Some(letra.tempos[i]);
                     }
