@@ -6,6 +6,8 @@ Um player de Spotify para Windows, feito em Rust, com uma fila de Jam que não s
 - Cria e encerra a Jam, e mostra a fila de verdade: o que você pediu fica separado do que vem depois.
 - 15 temas, cor de destaque livre, céu estrelado e disco de vinil.
 - Playlists na ordem que você quiser.
+- Teclas de mídia do teclado.
+- Painéis flutuantes iguais aos do FluentFlyout: a música, a próxima, as travas do teclado, o volume com mixer e um widget com ondas na barra de tarefas.
 
 ## Baixar
 
@@ -32,6 +34,7 @@ cargo run --release
 ## Créditos
 
 - Cores e ideias de efeitos: [Spicetify Themes](https://github.com/spicetify/spicetify-themes) ([licença](ui/Temas-licenca.txt)).
+- Painéis flutuantes: refeitos em Rust a partir do [FluentFlyout](https://github.com/unchihugo/FluentFlyout), de The FluentFlyout Authors. O jeito de esconder o volume do Windows vem do [HideVolumeOSD](https://github.com/gpkgpk/HideVolumeOSD), de gpkgpk. Os dois usam a GPL-3.0.
 - Ícones dos painéis: [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons), da Microsoft ([licença](ui/Fluent-licenca.txt)).
 - Letra: [Inter](https://rsms.me/inter/) ([licença](ui/Inter-licenca.txt)).
 
