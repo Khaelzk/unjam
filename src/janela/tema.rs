@@ -12,7 +12,7 @@ use eframe::egui::{
 };
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// O espaço entre um painel e outro, e entre eles e a borda da janela.
 pub const VAO: f32 = 8.0;
@@ -114,8 +114,13 @@ fn legivel(mut cor: Color32, fundo: Color32) -> Color32 {
     cor
 }
 
+/// Uma cor de destaque de fora do tema, clareada até aparecer no painel e no que vai em cima dela.
+pub fn destacar(cor: Color32) -> Color32 {
+    legivel(legivel(cor, cores().painel), ESCURO)
+}
+
 thread_local! {
-    /// Só quem desenha a janela lê e escreve aqui.
+    /// A janela e os painéis flutuantes desenham cada um na sua linha de execução.
     static CORES: Cell<Cores> = Cell::new(Cores::novas(&PALETAS[0], None, false));
 }
 
@@ -208,16 +213,58 @@ pub fn titulo(tamanho: f32) -> FontId {
     FontId::new(tamanho, FontFamily::Name("titulo".into()))
 }
 
+/// Os painéis flutuantes usam a letra do Windows, como os avisos dele.
+pub fn painel(tamanho: f32) -> FontId {
+    FontId::new(tamanho, FontFamily::Name("painel".into()))
+}
+
+pub fn painel_medio(tamanho: f32) -> FontId {
+    FontId::new(tamanho, FontFamily::Name("painel-medio".into()))
+}
+
+pub fn painel_forte(tamanho: f32) -> FontId {
+    FontId::new(tamanho, FontFamily::Name("painel-forte".into()))
+}
+
+/// Uma letra do Windows, lida uma vez só para a janela e os painéis.
+fn do_windows(guardada: &'static OnceLock<Vec<u8>>, arquivo: &str) -> Option<&'static [u8]> {
+    let ler = || {
+        let pasta = std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into());
+        let arquivo = std::path::PathBuf::from(pasta).join("Fonts").join(arquivo);
+        std::fs::read(arquivo).unwrap_or_default()
+    };
+    Some(guardada.get_or_init(ler).as_slice()).filter(|dados| !dados.is_empty())
+}
+
 /// A Inter em quatro pesos. O que ela não desenha fica com a letra do Windows.
 fn letras() -> FontDefinitions {
+    static SEGOE: OnceLock<Vec<u8>> = OnceLock::new();
+    static VARIAVEL: OnceLock<Vec<u8>> = OnceLock::new();
     let mut letras = FontDefinitions::default();
     let mut reserva = letras.families[&FontFamily::Proportional].clone();
-    let pasta = std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into());
-    let do_windows = std::path::PathBuf::from(pasta).join(r"Fonts\segoeui.ttf");
-    if let Ok(dados) = std::fs::read(do_windows) {
-        let dados = Arc::new(FontData::from_owned(dados));
+    if let Some(dados) = do_windows(&SEGOE, "segoeui.ttf") {
+        let dados = Arc::new(FontData::from_static(dados));
         letras.font_data.insert("windows".into(), dados);
         reserva.insert(0, "windows".into());
+    }
+    // O Windows 10 não tem a variável: lá, os painéis ficam com a Segoe comum.
+    let variavel = do_windows(&VARIAVEL, "SegUIVar.ttf");
+    for (nome, peso) in [
+        ("painel", 400.0),
+        ("painel-medio", 500.0),
+        ("painel-forte", 600.0),
+    ] {
+        let mut lista = reserva.clone();
+        if let Some(dados) = variavel {
+            let ajuste = FontTweak {
+                coords: VariationCoords::new([(*b"wght", peso), (*b"opsz", 10.5)]),
+                ..Default::default()
+            };
+            let dados = Arc::new(FontData::from_static(dados).tweak(ajuste));
+            letras.font_data.insert(nome.into(), dados);
+            lista.insert(0, nome.into());
+        }
+        letras.families.insert(FontFamily::Name(nome.into()), lista);
     }
     for (familia, nome, peso, desenho) in [
         (FontFamily::Proportional, "texto", 400.0, 14.0),
@@ -374,7 +421,7 @@ pub fn medir(p: &Painter, texto: &str, fonte: FontId) -> Vec2 {
         .size()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icone {
     Curtidas,
     Coracao,
@@ -410,6 +457,7 @@ pub enum Icone {
     Tema,
     ParaOTopo,
     Baixar,
+    Paineis,
 }
 
 impl Icone {
@@ -441,6 +489,9 @@ impl Icone {
             }
             Icone::Fechar => {
                 r##"<path d="m6.5 6.5 11 11m0-11-11 11" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>"##
+            }
+            Icone::Paineis => {
+                r##"<rect x="3.1" y="4.6" width="17.8" height="14.8" rx="3" fill="none" stroke="#fff" stroke-width="2.2"/><rect x="7" y="12.2" width="10" height="3.8" rx="1.3" fill="#fff"/>"##
             }
             Icone::Tocar => {
                 r##"<path d="M8.3 5.6v12.8L18.7 12z" fill="#fff" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/>"##
@@ -521,10 +572,23 @@ impl Icone {
     }
 }
 
-type Desenhados = Arc<Mutex<HashMap<(Icone, u32), TextureHandle>>>;
+/// Um ícone num quadrado de `lado` por `lado`, feito de traços brancos.
+#[derive(Clone, Copy)]
+pub struct Desenho {
+    pub lado: u32,
+    pub traco: &'static str,
+}
+
+/// Cada ícone é reconhecido pelo lugar dos traços na memória, que nunca muda.
+type Desenhados = Arc<Mutex<HashMap<(usize, u32), TextureHandle>>>;
+
+pub fn icone(p: &Painter, onde: Rect, qual: Icone, cor: Color32) {
+    let traco = qual.desenho();
+    desenhar(p, onde, Desenho { lado: 24, traco }, cor);
+}
 
 /// Desenhado no tamanho exato em que aparece, para ficar nítido.
-pub fn icone(p: &Painter, onde: Rect, qual: Icone, cor: Color32) {
+pub fn desenhar(p: &Painter, onde: Rect, qual: Desenho, cor: Color32) {
     let ctx = p.ctx();
     let lado = (onde.width() * ctx.pixels_per_point()).round().max(1.0) as u32;
     let desenhados: Desenhados = ctx.data_mut(|d| {
@@ -532,10 +596,11 @@ pub fn icone(p: &Painter, onde: Rect, qual: Icone, cor: Color32) {
             .clone()
     });
     let mut desenhados = desenhados.lock().unwrap_or_else(|e| e.into_inner());
-    let textura = desenhados.entry((qual, lado)).or_insert_with(|| {
+    let chave = (qual.traco.as_ptr() as usize, lado);
+    let textura = desenhados.entry(chave).or_insert_with(|| {
         let svg = format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">{}</svg>"#,
-            qual.desenho()
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {0} {0}">{1}</svg>"#,
+            qual.lado, qual.traco
         );
         let tamanho = SizeHint::Size {
             width: lado,

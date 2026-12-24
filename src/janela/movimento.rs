@@ -19,6 +19,35 @@ pub fn assentar(t: f32) -> f32 {
     (1.0 - (1.0 + 8.0 * t) * (-8.0 * t).exp()) / (1.0 - 9.0 * (-8.0f32).exp())
 }
 
+/// Como os painéis flutuantes entram e saem.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Curva {
+    Linear,
+    Senoidal,
+    Quadratica,
+    Cubica,
+}
+
+impl Curva {
+    pub const TODAS: [Curva; 4] = [
+        Curva::Linear,
+        Curva::Senoidal,
+        Curva::Quadratica,
+        Curva::Cubica,
+    ];
+
+    /// Sai rápido e chega devagar, de 0 a 1.
+    pub fn chegando(self, t: f32) -> f32 {
+        let falta = 1.0 - t.clamp(0.0, 1.0);
+        1.0 - match self {
+            Curva::Linear => falta,
+            Curva::Senoidal => 1.0 - (falta * std::f32::consts::FRAC_PI_2).cos(),
+            Curva::Quadratica => falta.powi(2),
+            Curva::Cubica => falta.powi(3),
+        }
+    }
+}
+
 /// O tempo da janela e se há algo se mexendo, para ela saber quando se redesenhar.
 #[derive(Default)]
 pub struct Relogio {
