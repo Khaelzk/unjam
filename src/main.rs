@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod acompanhar;
+mod assinatura;
 mod atualizar;
 mod auth;
 mod config;

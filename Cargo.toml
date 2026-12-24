@@ -25,7 +25,7 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = ["c
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_Security_WinTrust", "Win32_System_JobObjects", "Win32_UI_WindowsAndMessaging"] }
 
 # A janela é desenhada pelo processador: sem otimizar, o `cargo run` ficaria travando.
 [profile.dev]

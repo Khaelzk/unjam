@@ -1,14 +1,13 @@
 //! Baixa o Soloist do site do Spotify, confere quem assinou e o amarra ao app.
 //! O Spotify não deixa distribuir o player junto: cada pessoa baixa o dela.
+use crate::assinatura::quem_assinou;
 use crate::erro::Erro;
 use reqwest::StatusCode;
 use reqwest::header::{IF_MODIFIED_SINCE, LAST_MODIFIED};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::{Duration, SystemTime};
-use tokio::process::{Child, Command};
-use tokio::time::timeout;
+use tokio::process::Child;
 
 const ENDERECO: &str = "https://soloist-builds.spotifycdn.com/soloist_release_windows_x86_64.zip";
 /// Cada versão vale 90 dias. Procurar toda semana deixa folga de sobra.
@@ -16,7 +15,6 @@ const PROCURAR_CADA: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const MAX_BAIXADO: usize = 100 << 20;
 const MAX_PROGRAMA: u64 = 300 << 20;
 const LIMITE_SEM_DADOS: Duration = Duration::from_secs(20);
-const SEM_JANELA: u32 = 0x0800_0000;
 
 /// O caminho do programa, baixando se ele falta, venceu ou pode ter versão nova.
 pub async fn programa(pasta: &Path, vencido: bool, andou: impl Fn(u8)) -> Result<PathBuf, Erro> {
@@ -129,37 +127,14 @@ fn abrir_pacote(pacote: Vec<u8>, destino: &Path) -> Result<(), Erro> {
 
 /// Só roda o que o próprio Spotify assinou.
 async fn conferir_assinatura(programa: &Path) -> Result<(), Erro> {
-    const PERGUNTA: &str = "$a = Get-AuthenticodeSignature -LiteralPath $env:UNJAM_CONFERIR; \
-        Write-Output \"$($a.Status)|$($a.SignerCertificate.Subject)\"";
-    let mut comando = Command::new("powershell.exe");
-    comando
-        .args(["-NoProfile", "-NonInteractive", "-Command", PERGUNTA])
-        .env("UNJAM_CONFERIR", programa)
-        // Aberto a partir do PowerShell 7, o antigo herdaria os módulos dele e não acharia os seus.
-        .env_remove("PSModulePath")
-        .stdin(Stdio::null())
-        .creation_flags(SEM_JANELA)
-        .kill_on_drop(true);
-    let saida = timeout(Duration::from_secs(30), comando.output()).await;
-    let resposta = match saida {
-        Ok(saida) => String::from_utf8_lossy(&saida?.stdout).trim().to_string(),
-        Err(_) => String::new(),
-    };
-    match assinado_pelo_spotify(&resposta) {
-        true => Ok(()),
-        false => Err(Erro::Programa(
+    let programa = programa.to_path_buf();
+    let quem = tokio::task::spawn_blocking(move || quem_assinou(&programa)).await;
+    match quem.ok().flatten().as_deref() {
+        Some("Spotify AB") => Ok(()),
+        _ => Err(Erro::Programa(
             "não deu para confirmar que o player baixado é mesmo do Spotify".into(),
         )),
     }
-}
-
-fn assinado_pelo_spotify(resposta: &str) -> bool {
-    resposta.split_once('|').is_some_and(|(estado, quem)| {
-        estado == "Valid"
-            // Entre aspas, uma vírgula faria parte do nome.
-            && !quem.contains('"')
-            && quem.split(',').any(|parte| parte.trim() == "O=Spotify AB")
-    })
 }
 
 /// Enquanto existir, segura o player; quando o app acaba, até por queda, o Windows o fecha junto.
