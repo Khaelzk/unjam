@@ -1,5 +1,6 @@
 //! A janela do app: desenha o que o núcleo conta e manda para ele o que a pessoa pede.
 mod acervo;
+mod agora;
 mod ajustes;
 mod amigos;
 mod aparencia;
@@ -26,6 +27,7 @@ use crate::nucleo::{Nucleo, Visao};
 use crate::preferencias::Preferencias;
 use crate::spotify::{Aparelho, Cartao, Faixa, Pessoa, Playlist, Tipo};
 use acervo::Vista;
+use agora::Agora;
 use amigos::{Amigos, Lado};
 use capas::Capas;
 use efeitos::Giro;
@@ -212,6 +214,8 @@ struct Tela {
     /// Em janela larga, a pessoa fechou o painel.
     lado_escondido: bool,
     amigos: Amigos,
+    /// A letra e o resto do painel da música que toca.
+    agora: Agora,
     /// A chave do player, enquanto é colada.
     chave: String,
     /// A pessoa dispensou o convite para preparar o player.
@@ -318,6 +322,7 @@ impl Tela {
             lado_aberto: false,
             lado_escondido: false,
             amigos: Amigos::em(preferencias.ao_lado("amigos.dat")),
+            agora: Agora::default(),
             chave: String::new(),
             agora_nao: false,
             ligar_a_conta: false,
@@ -488,6 +493,7 @@ impl Tela {
         match self.lado {
             Lado::Fila => self.fila(ui, onde),
             Lado::Amigos => self.painel_amigos(ui, onde),
+            Lado::Musica => self.painel_da_musica(ui, onde),
         }
     }
 

@@ -309,11 +309,21 @@ impl Tela {
             LINHA
         };
         let espaco = Rect::from_min_size(pos2(origem.x, topo), vec2(largura, altura));
-        let r = ui.interact(espaco, id, Sense::hover());
+        let r = ui.interact(espaco, id, Sense::click());
         r.widget_info(|| {
             let rotulo = format!("Tocando agora: {}", faixa.titulo());
-            WidgetInfo::labeled(Role::ListItem, true, rotulo)
+            WidgetInfo::labeled(Role::Button, true, rotulo)
         });
+        let em_cima = r.hovered() || r.has_focus();
+        let em_cima = (ui.ctx()).animate_bool_with_time(id.with("em cima"), em_cima, 0.14);
+        if em_cima > 0.0 {
+            let realce = tema::cores().escolhido.gamma_multiply(em_cima);
+            let fundo = espaco.expand2(vec2(6.0, 0.0));
+            ui.painter().rect_filled(fundo, tema::RAIO_LINHA, realce);
+        }
+        if r.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            self.abrir_ou_fechar_musica();
+        }
         let mut p = ui.painter().clone();
         p.multiply_opacity(self.deslizes.entrada(id, 0.0, &mut self.relogio));
         if self.preferencias.vinil {
@@ -783,7 +793,13 @@ impl Tela {
         tema::escrever(p, embaixo, ancora, &faixa.artistas, fonte, cor, largura);
     }
 
-    fn capa_e_textos(&self, p: &eframe::egui::Painter, canto: Pos2, largura: f32, faixa: &Faixa) {
+    pub(super) fn capa_e_textos(
+        &self,
+        p: &eframe::egui::Painter,
+        canto: Pos2,
+        largura: f32,
+        faixa: &Faixa,
+    ) {
         let capa = Rect::from_min_size(canto + vec2(2.0, 5.0), Vec2::splat(44.0));
         let url = faixa.capa.as_deref();
         self.capas

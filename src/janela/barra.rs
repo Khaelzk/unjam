@@ -7,7 +7,7 @@ use crate::nucleo::Fonte;
 use crate::soloist::NOME;
 use crate::spotify::Repetir;
 use eframe::egui::{
-    Align2, CursorIcon, Id, Key, Popup, Rect, RectAlign, Response, Role, Sense, Ui, Vec2,
+    Align2, Color32, CursorIcon, Id, Key, Popup, Rect, RectAlign, Response, Role, Sense, Ui, Vec2,
     WidgetInfo, pos2, vec2,
 };
 
@@ -101,6 +101,7 @@ impl Tela {
         p.multiply_opacity(surge);
         let ancora = Align2::LEFT_CENTER;
         let em_cima = texto - vec2(0.0, 9.0);
+        self.capa_que_abre(ui, capa);
         let nome = tema::escrever(
             &p,
             em_cima,
@@ -121,9 +122,9 @@ impl Tela {
             tema::cores().secundario,
             largura,
         );
-        let (id, rotulo) = (Id::unique("link-do-album"), "Álbum da música atual");
-        if faixa.album_id.is_some() && self.link(ui, nome, id, rotulo) {
-            self.abrir_album(&faixa);
+        let (id, rotulo) = (Id::unique("ver-a-musica"), "Ver a música atual");
+        if self.link(ui, nome, id, rotulo) {
+            self.abrir_ou_fechar_musica();
         }
         let (id, rotulo) = (Id::unique("link-do-artista"), "Artista da música atual");
         if let Some(artista) = &faixa.artista
@@ -148,6 +149,36 @@ impl Tela {
             if botao.mostrar(ui, espaco, Id::unique("curtir")).clicked() {
                 self.curtir(faixa.uri.clone(), !salva);
             }
+        }
+    }
+
+    /// Clicar na capa abre a música no painel da direita; de novo, fecha.
+    fn capa_que_abre(&mut self, ui: &Ui, capa: Rect) {
+        let id = Id::unique("capa-da-barra");
+        let r = ui.interact(capa, id, Sense::click());
+        let aberto = self.musica_a_vista();
+        let (icone, rotulo) = match aberto {
+            true => (Icone::Fechar, "Fechar a capa grande e a letra"),
+            false => (Icone::Expandir, "Abrir a capa grande e a letra"),
+        };
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, rotulo));
+        let em_cima = r.hovered() || r.has_focus();
+        let em_cima = (ui.ctx()).animate_bool_with_time(id.with("em cima"), em_cima, 0.14);
+        if em_cima > 0.0 {
+            let raio = match self.preferencias.vinil {
+                true => capa.width() / 2.0,
+                false => tema::raio_capa(capa.width()),
+            };
+            let sombra = Color32::from_black_alpha(150).gamma_multiply(em_cima);
+            ui.painter().rect_filled(capa, raio, sombra);
+            let desenho = Rect::from_center_size(capa.center(), Vec2::splat(22.0));
+            let cor = Color32::WHITE.gamma_multiply(em_cima);
+            tema::icone(ui.painter(), desenho, icone, cor);
+        }
+        tema::foco(ui.painter(), &r, tema::raio_capa(capa.width()));
+        let r = r.on_hover_text(rotulo);
+        if r.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            self.abrir_ou_fechar_musica();
         }
     }
 

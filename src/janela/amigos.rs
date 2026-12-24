@@ -35,6 +35,8 @@ pub enum Lado {
     #[default]
     Fila,
     Amigos,
+    /// A música que está tocando, com a capa grande e a letra.
+    Musica,
 }
 
 pub struct Amigos {

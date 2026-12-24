@@ -461,6 +461,7 @@ pub enum Icone {
     ParaOTopo,
     Baixar,
     Paineis,
+    Expandir,
 }
 
 impl Icone {
@@ -570,6 +571,9 @@ impl Icone {
             }
             Icone::Baixar => {
                 r##"<path d="M12 4v10.500M7.200 10l4.800 4.800L16.800 10M5 19.500h14" fill="none" stroke="#fff" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/>"##
+            }
+            Icone::Expandir => {
+                r##"<path d="M13.500 4.500h6v6M19 5l-5.800 5.800M10.500 19.500h-6v-6M5 19l5.800-5.800" fill="none" stroke="#fff" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/>"##
             }
             Icone::ParaOTopo => {
                 r##"<path d="M5.500 4.500h13M12 20V9.500M7 14l5-5 5 5" fill="none" stroke="#fff" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/>"##
