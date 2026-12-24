@@ -8,8 +8,8 @@ use crate::preferencias::paineis::{
     Andamento, Fundo, Lugar, Paineis, Ponta, Rodinha, Seguir, Volume,
 };
 use eframe::egui::{
-    Align2, CursorIcon, FontId, Frame, Id, Margin, Pos2, Rect, Response, RichText, Role, Sense,
-    Stroke, Ui, UiBuilder, Vec2, WidgetInfo, emath::Rot2, pos2, vec2,
+    Align2, CursorIcon, FontId, Id, Pos2, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, Vec2,
+    WidgetInfo, emath::Rot2, pos2, vec2,
 };
 use std::ops::RangeInclusive;
 
@@ -535,21 +535,10 @@ impl Mexe {
                 true => cores().texto,
                 false => cores().secundario,
             };
-            let cor = cor.gamma_multiply(quanto);
-            let p = ui.painter();
             let centro = pos2(escrito.right() + 15.0, linha.center().y);
-            p.circle_stroke(centro, 6.5, Stroke::new(1.2, cor));
-            p.circle_filled(centro - vec2(0.0, 3.0), 0.9, cor);
-            let haste = Rect::from_center_size(centro + vec2(0.0, 1.4), vec2(1.4, 4.6));
-            p.rect_filled(haste, 0.7, cor);
+            tema::sinal(ui.painter(), centro, cor.gamma_multiply(quanto));
         }
-        r.on_hover_ui(|ui| {
-            ui.set_max_width(270.0);
-            let texto = RichText::new(explica).font(normal(13.0));
-            Frame::new()
-                .inner_margin(Margin::symmetric(6, 3))
-                .show(ui, |ui| ui.label(texto));
-        });
+        tema::balao(r, explica);
     }
 
     /// O nome do cartão, com a chave que liga o painel. Devolve se é para mostrar as opções dele.

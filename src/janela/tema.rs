@@ -5,8 +5,9 @@ use eframe::egui::ecolor::{hsv_from_rgb, rgb_from_hsv};
 use eframe::egui::epaint::text::{FontTweak, VariationCoords};
 use eframe::egui::{
     Align2, Color32, ColorImage, Context, CornerRadius, CursorIcon, FontData, FontDefinitions,
-    FontFamily, FontId, Galley, Id, Margin, Mesh, Painter, Pos2, Rect, Response, Role, Sense,
-    Shape, SizeHint, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, Vec2, WidgetInfo, pos2,
+    FontFamily, FontId, Frame, Galley, Id, Margin, Mesh, Painter, Pos2, Rect, Response, RichText,
+    Role, Sense, Shape, SizeHint, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, Vec2,
+    WidgetInfo, pos2,
     text::{LayoutJob, TextWrapping},
     vec2,
 };
@@ -625,6 +626,25 @@ pub fn foco(p: &Painter, r: &Response, raio: f32) {
         let contorno = Stroke::new(2.0, cores().texto);
         p.rect_stroke(r.rect.expand(2.0), raio + 2.0, contorno, StrokeKind::Inside);
     }
+}
+
+/// O "i" que avisa que há uma explicação.
+pub fn sinal(p: &Painter, centro: Pos2, cor: Color32) {
+    p.circle_stroke(centro, 6.5, Stroke::new(1.2, cor));
+    p.circle_filled(centro - vec2(0.0, 3.0), 0.9, cor);
+    let haste = Rect::from_center_size(centro + vec2(0.0, 1.4), vec2(1.4, 4.6));
+    p.rect_filled(haste, 0.7, cor);
+}
+
+/// A explicação, com o mouse parado em cima.
+pub fn balao(r: Response, texto: &str) {
+    r.on_hover_ui(|ui| {
+        ui.set_max_width(270.0);
+        let texto = RichText::new(texto).font(normal(13.0));
+        Frame::new()
+            .inner_margin(Margin::symmetric(6, 3))
+            .show(ui, |ui| ui.label(texto));
+    });
 }
 
 /// Quanto o mouse em cima e o clique mexem no tamanho de algo.
