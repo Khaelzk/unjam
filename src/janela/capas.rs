@@ -2,8 +2,9 @@
 use super::tema;
 use crate::nucleo::Nucleo;
 use eframe::egui::{
-    Align2, Color32, ColorImage, Context, Mesh, Painter, Pos2, Rect, Shape, TextureFilter,
-    TextureHandle, TextureOptions, Vec2,
+    Color32, ColorImage, Context, Mesh, Painter, Pos2, Rect, Shape, TextureFilter, TextureHandle,
+    TextureOptions, Vec2,
+    emath::TSTransform,
     epaint::{RectShape, Vertex},
     pos2,
 };
@@ -152,16 +153,7 @@ impl Capas {
         let (textura, forca) = self.chegada(url, Medida::para(onde.width()));
         if forca < 1.0 {
             p.rect_filled(onde, raio, tema::cores().sem_capa);
-            let letra = nome.trim().chars().next().unwrap_or('–').to_uppercase();
-            let fonte = tema::forte(onde.height() * 0.36);
-            let meio = Align2::CENTER_CENTER;
-            p.text(
-                onde.center(),
-                meio,
-                letra,
-                fonte,
-                tema::cores().texto.gamma_multiply(0.7),
-            );
+            inicial(p, onde, nome);
         }
         if let Some(textura) = textura {
             let tinta = Color32::WHITE.gamma_multiply(forca);
@@ -325,6 +317,22 @@ fn aliviar(mapa: &mut HashMap<Chave, Capa>, peso_maximo: usize, agora: f64) {
         }
         peso -= mapa.remove(&chave).as_ref().map_or(0, pesa);
     }
+}
+
+/// A primeira letra do nome, no lugar da capa. Cada tamanho de letra ocupa para sempre um lugar na
+/// memória: numa capa que cresce, um por quadro encheria tudo. São só alguns, esticados até o certo.
+fn inicial(p: &Painter, onde: Rect, nome: &str) {
+    let letra = nome.trim().chars().next().unwrap_or('–').to_uppercase();
+    let tamanho = (onde.height() * 0.36).max(1.0);
+    let passo = if tamanho > 32.0 { 16.0 } else { 1.0 };
+    let guardado = (tamanho / passo).ceil() * passo;
+    let cor = tema::cores().texto.gamma_multiply(0.7);
+    let bloco = p.layout_no_wrap(letra.to_string(), tema::forte(guardado), cor);
+    let escala = tamanho / guardado;
+    let canto = onde.center() - bloco.size() * escala / 2.0;
+    let mut forma = Shape::galley(Pos2::ZERO, bloco, cor);
+    forma.transform(TSTransform::new(canto.to_vec2(), escala));
+    p.add(forma);
 }
 
 pub const NITIDA: TextureOptions = TextureOptions {
