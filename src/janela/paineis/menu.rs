@@ -4,6 +4,7 @@ use super::pecas::{quadrado, tocavel};
 use super::vidro::{mouse, pixels};
 use super::{Acao, Meio, icones};
 use crate::janela::tema::{self, cores, escrever, painel};
+use crate::preferencias::paineis::{PARA_BAIXO, PARA_CIMA};
 use eframe::egui::{Align2, Rect, Ui, pos2, vec2};
 
 const LARGURA: f32 = 196.0;
@@ -69,11 +70,14 @@ impl Menu {
         let folga = (8.0 * tela.escala) as i32;
         let x = x.clamp(x0 + folga, (x1 - l - folga).max(x0 + folga));
         let do_alto = y < (y0 + y1) / 2;
-        let y = if do_alto { y } else { y - a };
+        let (y, saida) = match do_alto {
+            true => (y, PARA_CIMA),
+            false => (y - a, PARA_BAIXO),
+        };
         let y = y.clamp(y0 + folga, (y1 - a - folga).max(y0 + folga));
         let alvo = [x, y, x + l, y + a];
         self.0
-            .mostrar(estilo, tela.escala, alvo, do_alto, DURA, meio.agora);
+            .mostrar(estilo, tela.escala, alvo, saida, DURA, meio.agora);
     }
 
     pub fn passo(&mut self, meio: &mut Meio) -> f64 {

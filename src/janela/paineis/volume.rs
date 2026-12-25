@@ -4,7 +4,7 @@ use super::pecas::{self, APAGADO, Botao, Trilho, quadrado};
 use super::som::{Programa, Retrato};
 use super::{Acao, Meio, icones};
 use crate::janela::tema::{self, cores, escrever, painel, painel_medio};
-use crate::preferencias::paineis::{Lugar, Volume as Escolhas};
+use crate::preferencias::paineis::{Lugar, PARA_BAIXO, PARA_CIMA, Saida, Volume as Escolhas};
 use eframe::egui::{
     Align2, Color32, Rect, ScrollArea, Ui, UiBuilder, Vec2, emath::Rot2, pos2, vec2,
 };
@@ -228,10 +228,10 @@ impl Volume {
         self.aberto |= com_mixer;
         let o = &meio.escolhas.volume;
         let (estilo, escala) = (meio.estilo(o.vidro), meio.tela().escala);
-        let (alvo, do_alto) = self.alvo(meio, musica);
+        let (alvo, saida) = self.alvo(meio, musica);
         let dura = f64::from(o.duracao) / 1000.0;
         self.janela
-            .mostrar(estilo, escala, alvo, do_alto, dura, agora);
+            .mostrar(estilo, escala, alvo, saida, dura, agora);
         meio.som.listar(o.mixer);
         meio.som.esconder_o_do_windows(true);
     }
@@ -242,7 +242,7 @@ impl Volume {
         self.janela.refazer();
     }
 
-    fn alvo(&self, meio: &Meio, musica: Option<[i32; 4]>) -> ([i32; 4], bool) {
+    fn alvo(&self, meio: &Meio, musica: Option<[i32; 4]>) -> ([i32; 4], Saida) {
         let tela = meio.tela();
         let cheia = altura_aberta(meio.som.retrato().programas.len());
         let quanto = 1.0 - (1.0 - self.quanto).powi(2);
@@ -251,13 +251,13 @@ impl Volume {
         let Some([x0, y0, x1, y1]) = junto else {
             let tamanho = vec2(LARGURA, altura.round());
             let alvo = encaixar(&tela, Lugar::BaixoCentro, tamanho, MARGEM);
-            return (alvo, false);
+            return (alvo, PARA_BAIXO);
         };
         let em = |v: f32| (v * tela.escala).round() as i32;
         let (altura, vao) = (em(altura.round()), em(VAO));
         match meio.escolhas.musica.lugar.no_alto() {
-            true => ([x0, y1 + vao, x1, y1 + vao + altura], true),
-            false => ([x0, y0 - vao - altura, x1, y0 - vao], false),
+            true => ([x0, y1 + vao, x1, y1 + vao + altura], PARA_CIMA),
+            false => ([x0, y0 - vao - altura, x1, y0 - vao], PARA_BAIXO),
         }
     }
 

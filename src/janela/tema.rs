@@ -751,9 +751,13 @@ pub fn botao(ui: &Ui, onde: Pos2, ancora: Align2, id: Id, texto: &str, forte_: b
 
 pub const ALTURA_FICHA: f32 = 30.0;
 
+pub fn largura_da_ficha(p: &Painter, nome: &str) -> f32 {
+    medir(p, nome, medio(13.0)).x + 24.0
+}
+
 /// Botãozinho arredondado de escolher uma parte: clara quando escolhida.
 pub fn ficha(ui: &Ui, canto: Pos2, id: Id, nome: &str, escolhida: bool) -> Response {
-    let largura = medir(ui.painter(), nome, medio(13.0)).x + 24.0;
+    let largura = largura_da_ficha(ui.painter(), nome);
     let espaco = Rect::from_min_size(canto, vec2(largura, ALTURA_FICHA));
     let r = ui.interact(espaco, id, Sense::click());
     r.widget_info(|| WidgetInfo::selected(Role::Tab, true, escolhida, nome));

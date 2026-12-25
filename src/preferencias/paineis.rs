@@ -11,16 +11,32 @@ pub enum Lugar {
     AltoEsquerda,
     AltoCentro,
     AltoDireita,
+    LateralEsquerda,
+    LateralDireita,
 }
 
+/// Para que lado um painel sai de cena, na horizontal e na vertical.
+pub type Saida = (i32, i32);
+pub const PARA_CIMA: Saida = (0, -1);
+pub const PARA_BAIXO: Saida = (0, 1);
+
 impl Lugar {
-    pub const TODOS: [(&'static str, Lugar); 6] = [
-        ("Superior esquerdo", Lugar::AltoEsquerda),
-        ("Superior central", Lugar::AltoCentro),
-        ("Superior direito", Lugar::AltoDireita),
-        ("Inferior esquerdo", Lugar::BaixoEsquerda),
-        ("Inferior central", Lugar::BaixoCentro),
-        ("Inferior direito", Lugar::BaixoDireita),
+    /// De cima para baixo, como na tela.
+    pub const FILEIRAS: [&'static [(&'static str, Lugar)]; 3] = [
+        &[
+            ("Superior esquerdo", Lugar::AltoEsquerda),
+            ("Superior central", Lugar::AltoCentro),
+            ("Superior direito", Lugar::AltoDireita),
+        ],
+        &[
+            ("Lateral esquerda", Lugar::LateralEsquerda),
+            ("Lateral direita", Lugar::LateralDireita),
+        ],
+        &[
+            ("Inferior esquerdo", Lugar::BaixoEsquerda),
+            ("Inferior central", Lugar::BaixoCentro),
+            ("Inferior direito", Lugar::BaixoDireita),
+        ],
     ];
 
     pub fn no_alto(self) -> bool {
@@ -28,6 +44,16 @@ impl Lugar {
             self,
             Lugar::AltoEsquerda | Lugar::AltoCentro | Lugar::AltoDireita
         )
+    }
+
+    /// Pela borda mais perto.
+    pub fn saida(self) -> Saida {
+        match self {
+            Lugar::LateralEsquerda => (-1, 0),
+            Lugar::LateralDireita => (1, 0),
+            _ if self.no_alto() => PARA_CIMA,
+            _ => PARA_BAIXO,
+        }
     }
 }
 
@@ -85,6 +111,8 @@ impl Default for Musica {
 #[serde(default)]
 pub struct Seguir {
     pub ligado: bool,
+    /// Sem escolha, fica onde o painel da música aparece.
+    pub lugar: Option<Lugar>,
     pub duracao: u32,
     pub vidro: bool,
 }
@@ -93,6 +121,7 @@ impl Default for Seguir {
     fn default() -> Seguir {
         Seguir {
             ligado: true,
+            lugar: None,
             duracao: 2000,
             vidro: true,
         }
@@ -328,6 +357,10 @@ impl Paineis {
         Self::VELOCIDADES
             .get(self.velocidade)
             .map_or(0.3, |(_, segundos)| *segundos)
+    }
+
+    pub fn lugar_do_a_seguir(&self) -> Lugar {
+        self.seguir.lugar.unwrap_or(self.musica.lugar)
     }
 
     /// Algum painel precisa saber na hora quando a música troca.

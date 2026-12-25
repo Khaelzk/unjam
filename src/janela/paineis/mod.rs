@@ -623,10 +623,10 @@ impl Palco {
         } else {
             f64::from(o.duracao) / 1000.0
         };
-        let (estilo, no_alto) = (meio.estilo(o.vidro), o.lugar.no_alto());
+        let (estilo, saida) = (meio.estilo(o.vidro), o.lugar.saida());
         self.seguir.janela().fechar(meio.agora);
         self.musica
-            .mostrar(estilo, tela.escala, alvo, no_alto, dura, meio.agora);
+            .mostrar(estilo, tela.escala, alvo, saida, dura, meio.agora);
     }
 
     fn mostrar_volume(&mut self, com_mixer: bool) {

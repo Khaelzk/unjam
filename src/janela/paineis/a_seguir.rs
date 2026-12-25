@@ -69,8 +69,7 @@ impl ASeguir {
     pub fn mostrar(&mut self, meio: &mut Meio) {
         let o = &meio.escolhas;
         let (estilo, tela, dura) = (meio.estilo(o.seguir.vidro), meio.tela(), o.seguir.duracao);
-        // Embaixo de quem está no alto e em cima de quem está embaixo, como o painel da música.
-        let lugar = o.musica.lugar;
+        let lugar = o.lugar_do_a_seguir();
         let tamanho = tamanho(&meio.ctx, &meio.cena());
         let embaixo = match lugar {
             Lugar::BaixoCentro => meio.acima_do_aviso_do_windows(),
@@ -79,7 +78,7 @@ impl ASeguir {
         let alvo = encaixar(&tela, lugar, tamanho, embaixo);
         let dura = f64::from(dura) / 1000.0;
         self.0
-            .mostrar(estilo, tela.escala, alvo, lugar.no_alto(), dura, meio.agora);
+            .mostrar(estilo, tela.escala, alvo, lugar.saida(), dura, meio.agora);
     }
 
     pub fn passo(&mut self, meio: &mut Meio) -> f64 {

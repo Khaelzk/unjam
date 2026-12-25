@@ -186,14 +186,8 @@ impl Travas {
         };
         let alvo = encaixar(&tela, o.lugar, tamanho(&meio.ctx, o), embaixo);
         let dura = f64::from(o.duracao) / 1000.0;
-        self.janela.mostrar(
-            estilo,
-            tela.escala,
-            alvo,
-            o.lugar.no_alto(),
-            dura,
-            meio.agora,
-        );
+        self.janela
+            .mostrar(estilo, tela.escala, alvo, o.lugar.saida(), dura, meio.agora);
     }
 
     /// Mostra de novo, com a trava que estiver acesa.

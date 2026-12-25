@@ -198,14 +198,21 @@ impl Tela {
         let tamanho = exemplos::tamanho_do_a_seguir(&self.ctx, &self.capas, &self.foto, &cena);
         let desenhar = |ui: &mut Ui| exemplos::a_seguir(ui, &self.capas, &self.foto, &cena);
         let exemplo = Some((tamanho, Some(Modelo::Seguir)));
+        let antes = tudo.lugar_do_a_seguir();
         let Seguir {
             ligado,
+            lugar,
             duracao,
             vidro,
         } = &mut tudo.seguir;
         self.cartao_de_ajustes(ui, mexe, "A seguir", exemplo, desenhar, |ui, m| {
             let quando = "Aparece quando a música troca e o Unjam não está na frente.";
             if m.titulo(ui, quando, ligado) {
+                let mut novo = antes;
+                m.lugar(ui, &mut novo);
+                if novo != antes {
+                    *lugar = Some(novo);
+                }
                 m.chave(ui, "Fundo de vidro", VIDRO, vidro);
                 m.segundos(ui, duracao);
             }
@@ -661,7 +668,7 @@ impl Mexe {
         let mut canto = self.onde.min;
         let id = self.id(nome);
         for (opcao, cada) in opcoes {
-            let largura = tema::medir(ui.painter(), opcao, medio(13.0)).x + 24.0;
+            let largura = tema::largura_da_ficha(ui.painter(), opcao);
             if canto.x > self.onde.left() && canto.x + largura > self.onde.right() {
                 canto = pos2(self.onde.left(), canto.y + tema::ALTURA_FICHA + VAO);
             }
@@ -676,12 +683,12 @@ impl Mexe {
         self.onde.max.y = self.onde.min.y;
     }
 
-    /// Uma fileira para o alto da tela e outra para baixo.
+    /// Uma fileira para o alto da tela, uma para os lados e outra para baixo.
     fn lugar(&mut self, ui: &Ui, valor: &mut Lugar) {
-        let (nome, explica) = ("Posição na tela", "Em que canto da tela ele aparece.");
+        let (nome, explica) = ("Posição na tela", "Em que parte da tela ele aparece.");
         let onde = self.escrito(ui, nome, medio(14.0), 0.0, 36.0);
         self.explicar(ui, onde, nome, explica);
-        for fileira in Lugar::TODOS.chunks(3) {
+        for fileira in Lugar::FILEIRAS {
             self.fileira(ui, nome, fileira, valor);
         }
         self.linha(6.0);

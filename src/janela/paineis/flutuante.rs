@@ -2,7 +2,7 @@
 use super::pincel::Pincel;
 use super::vidro::{Area, Recado, Tela, Vidro, pixels};
 use crate::janela::movimento::Curva;
-use crate::preferencias::paineis::Lugar;
+use crate::preferencias::paineis::{Lugar, PARA_BAIXO, Saida};
 use eframe::egui::{Color32, Context, Ui, Vec2};
 
 /// Quanto o painel anda ao entrar e ao sair.
@@ -37,7 +37,7 @@ pub struct Flutuante {
     andou_em: f64,
     /// Onde fica depois de entrar, e para que lado sai.
     alvo: Area,
-    do_alto: bool,
+    saida: Saida,
     dura: f64,
     ate: f64,
     quadro_em: f64,
@@ -49,13 +49,14 @@ pub fn encaixar(tela: &Tela, lugar: Lugar, tamanho: Vec2, embaixo: f32) -> Area 
     let folga = |v: f32| (v * tela.escala).round() as i32;
     let [x0, y0, x1, y1] = tela.area;
     let x = match lugar {
-        Lugar::BaixoEsquerda | Lugar::AltoEsquerda => x0 + folga(MARGEM),
+        Lugar::BaixoEsquerda | Lugar::AltoEsquerda | Lugar::LateralEsquerda => x0 + folga(MARGEM),
         Lugar::BaixoCentro | Lugar::AltoCentro => (x0 + x1 - l) / 2,
-        Lugar::BaixoDireita | Lugar::AltoDireita => x1 - l - folga(MARGEM),
+        Lugar::BaixoDireita | Lugar::AltoDireita | Lugar::LateralDireita => x1 - l - folga(MARGEM),
     };
-    let y = match lugar.no_alto() {
-        true => y0 + folga(MARGEM),
-        false => y1 - a - folga(embaixo),
+    let y = match lugar {
+        Lugar::LateralEsquerda | Lugar::LateralDireita => (y0 + y1 - a) / 2,
+        _ if lugar.no_alto() => y0 + folga(MARGEM),
+        _ => y1 - a - folga(embaixo),
     };
     [x, y, x + l, y + a]
 }
@@ -72,7 +73,7 @@ impl Flutuante {
             quanto: 0.0,
             andou_em: 0.0,
             alvo: [0; 4],
-            do_alto: false,
+            saida: PARA_BAIXO,
             dura: 0.0,
             ate: 0.0,
             quadro_em: NUNCA,
@@ -107,7 +108,7 @@ impl Flutuante {
         estilo: Estilo,
         escala: f32,
         alvo: Area,
-        do_alto: bool,
+        saida: Saida,
         dura: f64,
         agora: f64,
     ) {
@@ -126,7 +127,7 @@ impl Flutuante {
         if !self.abrindo {
             self.andou_em = agora;
         }
-        (self.abrindo, self.do_alto) = (true, do_alto);
+        (self.abrindo, self.saida) = (true, saida);
         (self.dura, self.ate) = (dura, agora + dura);
         self.mudar_alvo(alvo);
         self.refazer();
@@ -213,9 +214,9 @@ impl Flutuante {
         }
         let entrou = self.curva.chegando(self.quanto);
         let falta = (ANDA * vidro.escala() * (1.0 - entrou)).round() as i32;
-        let desvio = if self.do_alto { -falta } else { falta };
+        let (dx, dy) = (self.saida.0 * falta, self.saida.1 * falta);
         let [x0, y0, x1, y1] = self.alvo;
-        vidro.por([x0, y0 + desvio, x1, y1 + desvio]);
+        vidro.por([x0 + dx, y0 + dy, x1 + dx, y1 + dy]);
         if agora >= self.quadro_em || vidro.tem_eventos() {
             let espera = vidro.quadro(ctx, pincel, agora, &mut desenhar);
             self.quadro_em = agora + espera.as_secs_f64();
