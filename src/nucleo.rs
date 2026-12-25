@@ -9,7 +9,8 @@ use crate::erro::Erro;
 use crate::programa::{Item, Jam, Programa};
 use crate::registro::{Observador, Registro, Tipo, tempo};
 use crate::soloist::{Evento, NOME, Preparo, Soloist};
-use crate::spotify::{Aparelho, Faixa, Pessoa, Repetir, Spotify};
+use crate::spotify::{Aparelho, Faixa, PAGINA, Pessoa, Repetir, Spotify};
+use futures_util::future::join_all;
 use serde_json::{Value, json};
 use sozinho::Sozinho;
 use std::collections::HashMap;
@@ -36,6 +37,13 @@ const RITMO_JAM: Duration = Duration::from_secs(10);
 const FALHAS_SEM_JAM: u8 = 3;
 /// Por quanto tempo oferecer para desfazer a limpeza da fila.
 const PRAZO_DESFAZER: Duration = Duration::from_secs(60);
+/// O máximo de músicas que vão juntas numa lista solta.
+pub const EM_SEQUENCIA: usize = 500;
+/// Quantas páginas das curtidas ler para misturar.
+const PAGINAS_SORTEADAS: usize = 6;
+/// Quanto esperar uma lista começar.
+const LIMITE_COMECAR: Duration = Duration::from_millis(2500);
+const ENTRE_OLHADAS: Duration = Duration::from_millis(50);
 /// Folga depois do fim previsto da música, para a troca aparecer logo na tela.
 const APOS_O_FIM: Duration = Duration::from_millis(300);
 /// Logo depois de mudar o volume, o aleatório ou o repetir, o Spotify ainda conta o antigo.
@@ -449,6 +457,53 @@ impl Nucleo {
         Ok(())
     }
 
+    /// Toca fora de ordem. Uma lista solta desliga o aleatório ao começar: ela já vai misturada
+    /// daqui, e ele só é ligado depois.
+    pub async fn tocar_misturado(&self, mut pedido: Pedido) -> Result<(), Erro> {
+        if pedido.contexto.is_none() {
+            embaralhar(&mut pedido.faixas);
+            pedido.faixas.truncate(EM_SEQUENCIA);
+            let antes = self.uri_tocando();
+            self.tocar(pedido).await?;
+            self.esperar_trocar(antes).await;
+            // A lista já saiu misturada; o botão aceso é só para combinar.
+            let _ = self.mudar_aleatorio(true).await;
+            return Ok(());
+        }
+        // Ligado antes, a primeira também sai misturada. Sem nada tocando, só dá depois.
+        let ligou = self.mudar_aleatorio(true).await.is_ok();
+        let antes = self.uri_tocando();
+        self.tocar(pedido).await?;
+        self.esperar_trocar(antes).await;
+        // Trocar de lista pode ter desligado, e o player demora a contar.
+        let religou = self.mudar_aleatorio(true).await;
+        if ligou { Ok(()) } else { religou }
+    }
+
+    /// Ler todas as curtidas demoraria, e misturar só as que a janela já leu traria sempre as
+    /// mesmas: sorteia algumas páginas das que faltam, de `desde` até `total`.
+    pub async fn sortear_curtidas(&self, desde: u64, total: u64) -> Vec<String> {
+        let mut paginas: Vec<u64> = (desde..total).step_by(PAGINA as usize).collect();
+        embaralhar(&mut paginas);
+        paginas.truncate(PAGINAS_SORTEADAS);
+        let ler = paginas.into_iter().map(|p| self.spotify.curtidas(p));
+        let lidas = join_all(ler).await.into_iter().flatten();
+        lidas.flat_map(|p| p.itens).map(|f| f.uri).collect()
+    }
+
+    fn uri_tocando(&self) -> Option<String> {
+        let q = self.quadro();
+        q.tocando.as_ref().map(|t| t.faixa.uri.clone())
+    }
+
+    /// Ligar o aleatório antes de a lista nova começar valeria só para a antiga.
+    async fn esperar_trocar(&self, antes: Option<String>) {
+        let desde = Instant::now();
+        while self.uri_tocando() == antes && desde.elapsed() < LIMITE_COMECAR {
+            sleep(ENTRE_OLHADAS).await;
+        }
+    }
+
     /// Guarda as capas do que a janela já listou: a fila as mostra sem perguntar de novo.
     pub fn lembrar(&self, faixas: &[Faixa]) {
         let novas = faixas.iter().map(|f| (f.uri.clone(), f.clone()));
@@ -687,6 +742,15 @@ pub struct Pedido {
     pub faixas: Vec<String>,
     /// Por qual música do contexto começar.
     pub comecar_em: Option<String>,
+}
+
+/// Troca tudo de lugar, com a mesma chance para cada ordem.
+fn embaralhar<T>(lista: &mut [T]) {
+    for i in (1..lista.len()).rev() {
+        // Sem números aleatórios do sistema, a ordem fica como está.
+        let Ok(sorte) = getrandom::u64() else { return };
+        lista.swap(i, (sorte % (i as u64 + 1)) as usize);
+    }
 }
 
 /// Prefere o que já está ativo, depois um computador.

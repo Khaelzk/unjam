@@ -1,11 +1,12 @@
 //! O meio da janela: as listas de músicas, os álbuns, os artistas e a busca.
+use super::filtros::{Contagem, Escolha, FILEIRA, Receita};
 use super::inicio::MARGEM;
 use super::lateral::CURTIDAS;
 use super::movimento::{Destino, Voo, mola, suave};
 use super::tema::{self, BotaoIcone, Icone};
-use super::{CorTopo, Tela, minutos, quantidade, simples};
+use super::{CorTopo, Tela, minutos, quantidade};
 use crate::erro::Erro;
-use crate::nucleo::Pedido;
+use crate::nucleo::{EM_SEQUENCIA, Pedido};
 use crate::spotify::{Cartao, Faixa, Pagina, Playlist, Spotify, Tipo};
 use eframe::egui::{
     Align2, Color32, CursorIcon, Frame, Id, Key, OpenUrl, Painter, Popup, Pos2, Rect, Response,
@@ -19,8 +20,6 @@ const TITULOS: f32 = 36.0;
 const RODAPE: f32 = 56.0;
 /// Pausa entre as letras antes de perguntar ao Spotify, em segundos.
 const PAUSA_BUSCA: f64 = 0.28;
-/// Quantas músicas soltas mandar tocar em sequência.
-const EM_SEQUENCIA: usize = 100;
 const GUARDADAS: usize = 30;
 /// Quantos corações perguntar de uma vez, e de quanto em quanto tempo, em segundos.
 const CORACOES: usize = 40;
@@ -136,13 +135,15 @@ pub struct Vista {
     busca: Option<String>,
     redonda: bool,
     pub abas: Vec<Aba>,
-    aba: usize,
+    pub aba: usize,
     rolagem: f32,
     pub abriu_em: f64,
     /// O que escreveram para filtrar a lista.
-    filtro: String,
-    /// As que passam no filtro, com o texto e o tamanho da lista de quando foram achadas.
-    filtradas: Option<(String, usize, Vec<usize>)>,
+    pub filtro: String,
+    pub escolha: Escolha,
+    /// As que passam nos filtros, na ordem de mostrar.
+    pub filtradas: Option<(Receita, Vec<usize>)>,
+    pub contagem: Contagem,
 }
 
 impl Vista {
@@ -161,7 +162,9 @@ impl Vista {
             rolagem: 0.0,
             abriu_em: 0.0,
             filtro: String::new(),
+            escolha: Escolha::default(),
             filtradas: None,
+            contagem: Contagem::default(),
         }
     }
 
@@ -235,7 +238,7 @@ impl Tela {
         self.vistas.last().expect("sempre há uma página aberta")
     }
 
-    fn vista_mut(&mut self) -> &mut Vista {
+    pub(super) fn vista_mut(&mut self) -> &mut Vista {
         self.vistas.last_mut().expect("sempre há uma página aberta")
     }
 
@@ -716,8 +719,10 @@ impl Tela {
         }
     }
 
-    fn lado_da_capa(largura: f32) -> f32 {
-        (largura * 0.27).clamp(92.0, 212.0)
+    /// Em janela baixa ela encolhe, para a primeira música continuar à vista.
+    fn lado_da_capa(&self, largura: f32) -> f32 {
+        let sobra = self.ctx.content_rect().height() - 440.0;
+        (largura * 0.27).min(sobra).clamp(92.0, 212.0)
     }
 
     fn altura_cabecalho(&self, _: &Ui, largura: f32) -> f32 {
@@ -733,7 +738,8 @@ impl Tela {
             return 48.0 + abas;
         }
         let tocar = if self.da_para_tocar() { 88.0 } else { 0.0 };
-        14.0 + Self::lado_da_capa(largura) + 24.0 + tocar + abas
+        let fichas = if self.tem_fichas() { FILEIRA } else { 0.0 };
+        14.0 + self.lado_da_capa(largura) + 24.0 + tocar + fichas + abas
     }
 
     /// Se a página é uma lista que dá para tocar inteira.
@@ -766,7 +772,7 @@ impl Tela {
         let vista = self.vista();
         let aba = &vista.abas[vista.aba];
         let quantos = match &vista.filtradas {
-            Some((.., quais)) => quais.len(),
+            Some((_, quais)) => quais.len(),
             None => aba.itens.as_ref().map_or(0, Itens::quantos),
         };
         let ha_mais = aba.proximo.is_some();
@@ -795,30 +801,6 @@ impl Tela {
         gesto
     }
 
-    /// Acha as que passam no filtro. Só refaz quando o texto ou a lista mudam.
-    fn filtrar(&mut self) {
-        let vista = self.vista_mut();
-        let texto = simples(vista.filtro.trim());
-        let faixas = match &vista.abas[vista.aba].itens {
-            Some(Itens::Faixas(faixas)) if !texto.is_empty() => faixas,
-            _ => {
-                vista.filtradas = None;
-                return;
-            }
-        };
-        let em_dia = |(t, n, _): &(String, usize, _)| *t == texto && *n == faixas.len();
-        if vista.filtradas.as_ref().is_some_and(em_dia) {
-            return;
-        }
-        let passa = |f: &Faixa| {
-            let album = f.album.as_deref().unwrap_or_default();
-            simples(&format!("{} {} {album}", f.nome, f.artistas)).contains(&texto)
-        };
-        let quais = faixas.iter().enumerate().filter(|(_, f)| passa(f));
-        let quais = quais.map(|(i, _)| i).collect();
-        vista.filtradas = Some((texto, faixas.len(), quais));
-    }
-
     fn cabecalho(&mut self, ui: &mut Ui, onde: Rect) {
         let entrou = self.vista().abriu_em;
         let p = ui.painter().clone();
@@ -832,7 +814,7 @@ impl Tela {
             tema::escrever(&p, canto, ancora, &titulo, fonte, cor, dentro.width());
             y = onde.top() + 48.0;
         } else {
-            let lado = Self::lado_da_capa(onde.width());
+            let lado = self.lado_da_capa(onde.width());
             let capa = Rect::from_min_size(dentro.min + vec2(0.0, 14.0), Vec2::splat(lado));
             self.capa_cabecalho(&p, capa);
             let surge = suave(self.relogio.passo(entrou + 0.04, 0.32));
@@ -876,6 +858,12 @@ impl Tela {
                 let linha = Rect::from_min_size(pos2(dentro.left(), y), vec2(dentro.width(), 56.0));
                 self.acoes_cabecalho(ui, linha);
                 y += 88.0;
+            }
+            if self.tem_fichas() {
+                let canto = pos2(dentro.left(), y - 8.0);
+                let linha = Rect::from_min_size(canto, vec2(dentro.width(), tema::ALTURA_FICHA));
+                self.fichas(ui, linha);
+                y += FILEIRA;
             }
         }
         if self.vista().abas.len() > 1 {
@@ -942,7 +930,12 @@ impl Tela {
     /// Tocar, aleatório, mais opções e o filtro da lista.
     fn acoes_cabecalho(&mut self, ui: &mut Ui, linha: Rect) {
         let centro = |x: f32| pos2(linha.left() + x, linha.center().y);
-        let daqui = self.toca_de(&self.vista().titulo);
+        let vista = self.vista();
+        let daqui = match (&vista.filtradas, &vista.contexto) {
+            (None, Some(_)) => self.toca_de(&vista.titulo),
+            (None, None) => self.toca_de(&vista.titulo) || self.toca_da_lista_solta(),
+            (Some(_), _) => self.toca_da_lista_solta(),
+        };
         let tocando = daqui && self.visao.tocando.as_ref().is_some_and(|t| t.tocando);
         let (icone, rotulo) = match (tocando, daqui) {
             (true, _) => (Icone::Pausar, "Pausar a lista"),
@@ -1099,9 +1092,7 @@ impl Tela {
         let recado = match (&erro, aba.carregando, quantos, &vista.busca) {
             (Some(erro), ..) => erro.clone(),
             (_, true, ..) => "Carregando…".into(),
-            _ if quantos == 0 && vista.filtradas.is_some() => {
-                format!("Nada com “{}” nesta lista.", vista.filtro.trim())
-            }
+            _ if quantos == 0 && vista.filtradas.is_some() => self.nada_passou(),
             (_, _, 0, Some(busca)) => format!("O Spotify não achou nada para “{}”.", busca.trim()),
             (_, _, 0, _) if aba.proximo.is_none() => "Nada por aqui ainda.".into(),
             _ => return,
@@ -1153,13 +1144,15 @@ impl Tela {
         };
         let com_data = faixas.iter().any(|f| f.adicionada.is_some());
         let colunas = Colunas::em(origem.x + 16.0, largura - 32.0, com_data);
-        let quais = vista.filtradas.as_ref().map(|(.., quais)| quais);
+        let quais = vista.filtradas.as_ref().map(|(_, quais)| quais);
         let quantos = quais.map_or(faixas.len(), Vec::len);
         // A linha na tela, o lugar na lista inteira e a música.
         let visiveis: Vec<(usize, usize, Faixa)> = (desde..ate.min(quantos))
             .map(|linha| (linha, quais.map_or(linha, |q| q[linha])))
             .filter_map(|(linha, i)| Some((linha, i, faixas.get(i)?.clone())))
             .collect();
+        // Em outra ordem, o número é o da linha: o da playlist sairia embaralhado.
+        let outra_ordem = vista.escolha.ordem.is_some();
         let das_curtidas = aba.fonte == Fonte::Curtidas;
         let entrou = aba.chegou_em.max(vista.abriu_em);
         // Numa busca nova, a resposta de antes fica apagada até a certa chegar.
@@ -1181,7 +1174,8 @@ impl Tela {
                 vec2(colunas.direita - colunas.esquerda, LINHA),
             );
             let opacidade = surge * if velhas { 0.45 } else { 1.0 };
-            if let Some(g) = self.linha_faixa(ui, linha, &colunas, i, &faixa, opacidade) {
+            let lugar = (i, if outra_ordem { n } else { i } + 1);
+            if let Some(g) = self.linha_faixa(ui, linha, &colunas, lugar, &faixa, opacidade) {
                 gesto = Some(g);
             }
         }
@@ -1251,7 +1245,7 @@ impl Tela {
         ui: &mut Ui,
         linha: Rect,
         colunas: &Colunas,
-        i: usize,
+        (i, numero_dela): (usize, usize),
         faixa: &Faixa,
         opacidade: f32,
     ) -> Option<Gesto> {
@@ -1296,7 +1290,7 @@ impl Tela {
         } else if let Some(tocando) = atual {
             self.barrinhas(&p, numero.center(), tocando);
         } else {
-            let (texto, fonte) = ((i + 1).to_string(), tema::normal(13.5));
+            let (texto, fonte) = (numero_dela.to_string(), tema::normal(13.5));
             let meio = Align2::CENTER_CENTER;
             tema::escrever(
                 &p,
@@ -1745,40 +1739,49 @@ impl Tela {
         self.comandar(|n| async move { n.tocar(pedido).await });
     }
 
+    /// Com filtro, só o que está à vista.
     fn tocar_tudo(&mut self, misturado: bool) {
         let vista = self.vista();
-        let pedido = match &vista.contexto {
-            Some(uri) => Some(Pedido {
+        let aba = &vista.abas[vista.aba];
+        let pedido = match (&vista.filtradas, &vista.contexto) {
+            (None, Some(uri)) => Some(Pedido {
                 nome: vista.titulo.clone(),
                 contexto: Some(uri.clone()),
                 ..Default::default()
             }),
-            None => self.pedido_daqui(vista.aba, 0),
+            _ => self.pedido_solto(0),
         };
-        let Some(pedido) = pedido else { return };
+        let Some(mut pedido) = pedido else { return };
         if !misturado {
+            pedido.faixas.truncate(EM_SEQUENCIA);
             return self.tocar(pedido);
         }
+        let faltam = match (&vista.filtradas, &aba.fonte) {
+            (None, Fonte::Curtidas) => aba.proximo.zip(aba.total),
+            _ => None,
+        };
         self.comandar(|n| async move {
-            // Ligado antes, a primeira também sai misturada. Sem nada tocando, só dá depois.
-            let antes = n.mudar_aleatorio(true).await;
-            n.tocar(pedido).await?;
-            match antes {
-                Ok(()) => Ok(()),
-                Err(_) => n.mudar_aleatorio(true).await,
+            if let Some((desde, total)) = faltam {
+                pedido.faixas.extend(n.sortear_curtidas(desde, total).await);
             }
+            n.tocar_misturado(pedido).await
         });
     }
 
     /// Toca a música `i` da lista e segue dali.
     fn tocar_daqui(&mut self, aba: usize, i: usize) {
-        if let Some(pedido) = self.pedido_daqui(aba, i) {
+        if let Some(mut pedido) = self.pedido_daqui(aba, i) {
+            pedido.faixas.truncate(EM_SEQUENCIA);
             self.tocar(pedido);
         }
     }
 
     fn pedido_daqui(&self, aba: usize, i: usize) -> Option<Pedido> {
         let vista = self.vista();
+        // Em outra ordem, a próxima é a de baixo na tela, e não a da playlist.
+        if let Some((_, quais)) = vista.filtradas.as_ref().filter(|_| vista.escolha.ativa()) {
+            return self.pedido_solto(quais.iter().position(|q| *q == i)?);
+        }
         let aba = vista.abas.get(aba)?;
         let Some(Itens::Faixas(faixas)) = &aba.itens else {
             return None;
@@ -1795,14 +1798,40 @@ impl Tela {
             },
             None => Pedido {
                 nome: faixa.titulo(),
-                faixas: faixas[i..]
-                    .iter()
-                    .take(EM_SEQUENCIA)
-                    .map(|f| f.uri.clone())
-                    .collect(),
+                faixas: faixas[i..].iter().map(|f| f.uri.clone()).collect(),
                 ..Default::default()
             },
         })
+    }
+
+    /// As que estão à vista, a partir da linha `desde`.
+    fn pedido_solto(&self, desde: usize) -> Option<Pedido> {
+        let a_vista: Vec<&Faixa> = self.a_vista().skip(desde).collect();
+        Some(Pedido {
+            nome: a_vista.first()?.titulo(),
+            faixas: a_vista.iter().map(|f| f.uri.clone()).collect(),
+            ..Default::default()
+        })
+    }
+
+    fn a_vista(&self) -> impl Iterator<Item = &Faixa> {
+        let vista = self.vista();
+        let faixas = match &vista.abas[vista.aba].itens {
+            Some(Itens::Faixas(faixas)) => faixas.as_slice(),
+            _ => &[],
+        };
+        let quais: Vec<usize> = match &vista.filtradas {
+            Some((_, quais)) => quais.clone(),
+            None => (0..faixas.len()).collect(),
+        };
+        quais.into_iter().filter_map(|i| faixas.get(i))
+    }
+
+    /// Uma lista solta não tem nome: é a daqui se a música que toca está à vista.
+    fn toca_da_lista_solta(&self) -> bool {
+        let tocando = self.visao.tocando.as_ref();
+        let tocando = tocando.filter(|_| self.visao.contexto.is_none());
+        tocando.is_some_and(|t| self.a_vista().any(|f| f.uri == t.faixa.uri))
     }
 }
 

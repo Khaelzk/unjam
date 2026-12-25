@@ -10,6 +10,7 @@ mod bastidores;
 mod cofre;
 mod config;
 mod erro;
+mod generos;
 mod instalar;
 mod janela;
 mod letras;

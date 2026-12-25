@@ -15,10 +15,12 @@ const FOLGA_TOKEN: Duration = Duration::from_secs(60);
 const MAX_TENTATIVAS: u32 = 3;
 /// Acima disso não vale esperar calado: melhor mostrar o erro.
 const ESPERA_MAXIMA: u64 = 10;
-const PAGINA: u64 = 50;
+pub const PAGINA: u64 = 50;
 /// O máximo que o Spotify entrega por vez numa busca, para um app como este.
 const LIMITE_DA_BUSCA: &str = "10";
 const MAX_PLAYLISTS: u64 = 200;
+/// Até que lugar ler as mais ouvidas de cada período.
+const FUNDO_DO_RANKING: u64 = 200;
 /// Capas menores que isso ficam borradas no mural.
 const LARGURA_CAPA: u64 = 300;
 
@@ -90,6 +92,13 @@ impl Faixa {
 
     pub fn titulo(&self) -> String {
         format!("{} - {}", self.nome, self.artistas)
+    }
+
+    pub fn primeiro_artista(&self) -> &str {
+        match &self.artista {
+            Some(artista) => &artista.nome,
+            None => self.artistas.split(", ").next().unwrap_or_default(),
+        }
     }
 }
 
@@ -516,6 +525,33 @@ impl Spotify {
     pub async fn mais_ouvidas(&self, inicio: u64) -> Result<Pagina, Erro> {
         let filtros = [("time_range", "short_term")];
         self.pagina("/me/top/tracks", &filtros, inicio).await
+    }
+
+    /// O que a pessoa mais ouve, da primeira para baixo: as das últimas semanas antes das dos
+    /// últimos meses, e estas antes das do último ano.
+    pub async fn ranking(&self) -> Result<Vec<Faixa>, Erro> {
+        let (semanas, meses, ano) = tokio::try_join!(
+            self.mais_ouvidas_de("short_term"),
+            self.mais_ouvidas_de("medium_term"),
+            self.mais_ouvidas_de("long_term")
+        )?;
+        Ok(semanas.into_iter().chain(meses).chain(ano).collect())
+    }
+
+    async fn mais_ouvidas_de(&self, periodo: &str) -> Result<Vec<Faixa>, Erro> {
+        let filtros = [("time_range", periodo)];
+        let (mut todas, mut inicio) = (Vec::new(), Some(0));
+        while let Some(desde) = inicio.filter(|i| *i < FUNDO_DO_RANKING) {
+            let pagina = match self.pagina("/me/top/tracks", &filtros, desde).await {
+                Ok(pagina) => pagina,
+                // As primeiras são as que mais importam.
+                Err(_) if desde > 0 => break,
+                Err(e) => return Err(e),
+            };
+            todas.extend(pagina.itens);
+            inicio = pagina.proximo;
+        }
+        Ok(todas)
     }
 
     pub async fn artistas_mais_ouvidos(&self, inicio: u64) -> Result<Pagina<Cartao>, Erro> {

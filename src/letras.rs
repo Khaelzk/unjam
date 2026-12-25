@@ -128,10 +128,7 @@ impl Letras {
     /// `Ok(None)` quando ninguém escreveu a letra ainda, ou a música é só instrumental.
     pub async fn buscar(&self, faixa: &Faixa) -> Result<Option<Letra>, Falha> {
         let nome = nome_limpo(&faixa.nome);
-        let artista = match &faixa.artista {
-            Some(artista) => artista.nome.as_str(),
-            None => faixa.artistas.split(", ").next().unwrap_or_default(),
-        };
+        let artista = faixa.primeiro_artista();
         let duracao = faixa.duracao_ms as f64 / 1000.0;
         let segundos = duracao.round().to_string();
         let mut filtros = vec![

@@ -12,6 +12,7 @@ mod efeitos;
 mod entrada;
 mod figuras;
 mod fila;
+mod filtros;
 mod inicio;
 mod lateral;
 mod movimento;
@@ -39,6 +40,7 @@ use eframe::egui::{
 };
 use entrada::{Entrada, Resposta};
 use fila::{Fantasma, Pendente};
+use filtros::Filtros;
 use lateral::{Estante, Guardados};
 use movimento::{Deslizes, Destino, Relogio, Voo};
 use nova_playlist::NovaPlaylist;
@@ -244,6 +246,7 @@ struct Tela {
     matiz: (f32, f32, f32),
     /// A playlist que está sendo arrastada e onde ela foi segurada.
     levando_playlist: Option<(String, f32)>,
+    filtros: Filtros,
     giro: Giro,
     coberta: Coberta,
     atualizacao: Atualizacao,
@@ -325,6 +328,7 @@ impl Tela {
             lado_aberto: false,
             lado_escondido: false,
             amigos: Amigos::em(preferencias.ao_lado("amigos.dat")),
+            filtros: Filtros::em(preferencias.ao_lado("generos.json")),
             agora: Agora::default(),
             chave: String::new(),
             agora_nao: false,
@@ -730,7 +734,7 @@ fn quantidade(total: u64) -> String {
 }
 
 /// Sem acento e em minúsculas, para filtrar.
-fn simples(texto: &str) -> String {
+pub fn simples(texto: &str) -> String {
     let sem_acento = |c: char| match c {
         'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
         'é' | 'è' | 'ê' | 'ë' => 'e',

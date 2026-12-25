@@ -6,6 +6,7 @@ Um player de Spotify para Windows, feito em Rust, com uma fila de Jam que não s
 - Cria e encerra a Jam, e mostra a fila de verdade: o que você pediu fica separado do que vem depois.
 - 15 temas, cor de destaque livre, céu estrelado e disco de vinil.
 - Playlists na ordem que você quiser.
+- Filtros dentro das playlists: as que você mais ouve, as recém-adicionadas e por gênero.
 - Capa grande e letra que acompanha a música: clique na capa, embaixo à esquerda.
 - “Está ouvindo”: o que as pessoas que você segue ouvem agora. Vem desligado.
 - Teclas de mídia do teclado.
@@ -24,6 +25,10 @@ Para atualizar, clique na seta no alto do app. Ele avisa quando sai uma versão 
 ## Seus dados
 
 O login e as chaves ficam só no seu PC, em `%APPDATA%\spotirust` e `%LOCALAPPDATA%\Unjam`. Não mande essas pastas para ninguém: elas dão acesso à sua conta.
+
+## Gêneros
+
+O Spotify não conta mais o gênero dos artistas. Quando você clica em "Gêneros", o app pergunta à busca da Apple (iTunes), que recebe só o nome dos artistas daquela lista. Sem o clique, nada é enviado.
 
 ## Letras
 
