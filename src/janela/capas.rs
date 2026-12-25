@@ -30,6 +30,8 @@ const PESO_MAXIMO: usize = 48 << 20;
 const DOS_PAINEIS: (u32, usize) = (180, 2 << 20);
 /// Vista há menos segundos que isto, a capa ainda pode estar na tela.
 const NA_TELA: f64 = 2.0;
+/// Depois de quantos segundos pede de novo a que não veio.
+const DE_NOVO: f64 = 20.0;
 
 struct Pronta {
     textura: TextureHandle,
@@ -43,12 +45,16 @@ struct Pronta {
 enum Situacao {
     Baixando,
     Pronta(Pronta),
-    Falhou,
+    /// O download não deu certo; pode dar depois.
+    NaoVeio,
+    /// Veio, mas não abre: pedir de novo daria no mesmo.
+    NaoAbre,
 }
 
 struct Capa {
     situacao: Situacao,
     chegou_em: Option<f64>,
+    pedida_em: f64,
     usada_em: f64,
 }
 
@@ -236,6 +242,12 @@ impl Capas {
         let chave = (url.to_owned(), medida);
         if let Some(capa) = mapa.get_mut(&chave) {
             capa.usada_em = agora;
+            if matches!(capa.situacao, Situacao::NaoVeio) && agora - capa.pedida_em >= DE_NOVO {
+                (capa.situacao, capa.pedida_em) = (Situacao::Baixando, agora);
+                drop(mapa);
+                self.baixar(chave);
+                return None;
+            }
             return match &capa.situacao {
                 Situacao::Pronta(p) => {
                     Some((p.textura.clone(), *capa.chegou_em.get_or_insert(agora)))
@@ -247,6 +259,7 @@ impl Capas {
         let nova = Capa {
             situacao: Situacao::Baixando,
             chegou_em: None,
+            pedida_em: agora,
             usada_em: agora,
         };
         mapa.insert(chave.clone(), nova);
@@ -265,22 +278,22 @@ impl Capas {
         };
         self.tarefas.spawn(async move {
             let _vez = vez.acquire().await;
-            let pronta = match nucleo.spotify.baixar(&chave.0).await {
+            let situacao = match nucleo.spotify.baixar(&chave.0).await {
+                Err(_) => Situacao::NaoVeio,
                 Ok(bytes) => {
                     let abrir = move || abrir(&bytes, lado, chave.1 == Medida::Grande);
-                    tokio::task::spawn_blocking(abrir).await.ok().flatten()
+                    match tokio::task::spawn_blocking(abrir).await.ok().flatten() {
+                        None => Situacao::NaoAbre,
+                        Some((imagem, cor, borroes)) => Situacao::Pronta(Pronta {
+                            peso: size_of_val(imagem.pixels()) * 4 / 3,
+                            textura: ctx.load_texture("capa", imagem, NITIDA),
+                            cor,
+                            borroes: borroes.map(|b| {
+                                b.map(|b| ctx.load_texture("borrão", b, TextureOptions::LINEAR))
+                            }),
+                        }),
+                    }
                 }
-                Err(_) => None,
-            };
-            let situacao = match pronta {
-                Some((imagem, cor, borroes)) => Situacao::Pronta(Pronta {
-                    peso: size_of_val(imagem.pixels()) * 4 / 3,
-                    textura: ctx.load_texture("capa", imagem, NITIDA),
-                    cor,
-                    borroes: borroes
-                        .map(|b| b.map(|b| ctx.load_texture("borrão", b, TextureOptions::LINEAR))),
-                }),
-                None => Situacao::Falhou,
             };
             let mut mapa = mapa.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(capa) = mapa.get_mut(&chave) {
@@ -292,11 +305,11 @@ impl Capas {
     }
 }
 
-/// Solta as capas que não aparecem há mais tempo, até as outras caberem no limite. As que falharam
+/// Solta as capas que não aparecem há mais tempo, até as outras caberem no limite. As que não vieram
 /// também saem, e são pedidas de novo quando aparecerem.
 fn aliviar(mapa: &mut HashMap<Chave, Capa>, peso_maximo: usize, agora: f64) {
     let fora = |c: &Capa| agora - c.usada_em > NA_TELA;
-    mapa.retain(|_, c| !(fora(c) && matches!(c.situacao, Situacao::Falhou)));
+    mapa.retain(|_, c| !(fora(c) && matches!(c.situacao, Situacao::NaoVeio)));
     let pesa = |c: &Capa| match &c.situacao {
         Situacao::Pronta(p) => p.peso,
         _ => 0,

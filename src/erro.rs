@@ -33,6 +33,11 @@ impl fmt::Display for Erro {
                 "" | "UNKNOWN" if *status == 403 => {
                     write!(f, "o Spotify recusou o comando ({mensagem})")
                 }
+                _ if *status >= 500 => write!(
+                    f,
+                    "Spotify com problemas agora (erro {status}), tente daqui a pouco"
+                ),
+                "" if mensagem.is_empty() => write!(f, "Spotify respondeu {status}"),
                 "" => write!(f, "Spotify respondeu {status}: {mensagem}"),
                 m => write!(f, "Spotify respondeu {status} ({m}): {mensagem}"),
             },

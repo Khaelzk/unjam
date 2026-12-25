@@ -1,6 +1,6 @@
 [package]
 name = "unjam"
-version = "1.2.2"
+version = "1.2.3"
 edition = "2024"
 license = "GPL-3.0-or-later"
 publish = false
@@ -18,7 +18,7 @@ chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 getrandom = "0.4"
 http = "1"
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 librespot-core = { version = "0.8", default-features = false, features = ["native-tls"] }
 librespot-protocol = { version = "0.8", default-features = false }
 # Sem o `shellexecute`, cada link abriria um PowerShell escondido, e o antivírus desconfia disso.

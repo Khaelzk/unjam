@@ -761,7 +761,8 @@ impl Spotify {
         Ok(Some(resposta.json().await?))
     }
 
-    /// Envia, renovando o token quando vence e esperando quando o Spotify pede calma.
+    /// Envia, renovando o token quando vence e tentando de novo quando o Spotify pede calma ou
+    /// falha ao ler.
     async fn enviar(
         &self,
         metodo: Method,
@@ -798,12 +799,14 @@ impl Spotify {
                 .headers()
                 .get(header::RETRY_AFTER)
                 .and_then(|v| v.to_str().ok()?.parse::<u64>().ok())
-                .unwrap_or(1);
+                .unwrap_or(tentativa.into());
             let v: Value = resposta.json().await.unwrap_or_default();
             let texto = |campo: &str| v["error"][campo].as_str().unwrap_or_default().to_string();
             let motivo = texto("reason");
-            let vale_repetir = status == StatusCode::TOO_MANY_REQUESTS
-                && motivo != "QUOTA_EXCEEDED"
+            let pediu_calma = status == StatusCode::TOO_MANY_REQUESTS && motivo != "QUOTA_EXCEEDED";
+            // Costuma passar em segundos. Um comando não se repete: ele pode ter valido.
+            let falhou_ao_ler = status.is_server_error() && metodo == Method::GET;
+            let vale_repetir = (pediu_calma || falhou_ao_ler)
                 && espera <= ESPERA_MAXIMA
                 && tentativa < MAX_TENTATIVAS;
             if !vale_repetir {
