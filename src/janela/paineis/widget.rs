@@ -814,7 +814,7 @@ fn partes_da_barra(barra: isize) -> windows::core::Result<Partes> {
 }
 
 /// A barra de tarefas está no tema claro.
-fn windows_claro() -> bool {
+pub fn windows_claro() -> bool {
     let pasta = em_letras(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
     let nome = em_letras("SystemUsesLightTheme");
     let (mut claro, mut tamanho) = (0u32, 4u32);

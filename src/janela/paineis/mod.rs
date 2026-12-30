@@ -13,6 +13,7 @@ mod flutuante;
 mod icones;
 mod letreiro;
 mod menu;
+mod miniatura;
 mod musica;
 mod ondas;
 mod pecas;
@@ -117,6 +118,8 @@ pub enum Aviso {
     Escolhas(Box<Preferencias>),
     /// Mostra um painel, para a pessoa ver como ficou.
     Exemplo(Modelo),
+    /// A barra de tarefas falou do ícone do app.
+    Miniatura(miniatura::Pedido),
     /// A pessoa está usando a janela do app.
     EmUso(bool),
     Fim,
@@ -151,6 +154,7 @@ impl Caixa {
 
 pub struct Paineis {
     caixa: Arc<Caixa>,
+    _escuta: Option<miniatura::Escuta>,
     linha: Option<JoinHandle<()>>,
 }
 
@@ -181,8 +185,13 @@ impl Paineis {
         let linha = std::thread::Builder::new()
             .name("paineis".into())
             .spawn(viver);
+        let ouvinte = caixa.clone();
+        let escuta = alca.map(|janela| {
+            miniatura::Escuta::nova(janela, Arc::new(move |aviso| ouvinte.avisar(aviso)))
+        });
         Paineis {
             caixa,
+            _escuta: escuta,
             linha: linha.ok(),
         }
     }
@@ -377,6 +386,7 @@ struct Palco {
     travas: travas::Travas,
     volume: volume::Volume,
     widget: widget::Widget,
+    miniatura: miniatura::Miniatura,
     menu: menu::Menu,
 }
 
@@ -456,6 +466,7 @@ impl Palco {
             travas: travas::Travas::novas(),
             volume: volume::Volume::novo(),
             widget: widget::Widget::novo(),
+            miniatura: miniatura::Miniatura::nova(alca),
             menu: menu::Menu::novo(),
         };
         palco.ligar_atalho();
@@ -530,6 +541,7 @@ impl Palco {
     fn refazer_tudo(&mut self) {
         self.flutuantes().into_iter().for_each(Flutuante::refazer);
         self.widget.refazer();
+        self.miniatura.refazer();
     }
 
     fn ouvir(&mut self, aviso: Aviso) {
@@ -572,6 +584,12 @@ impl Palco {
                 Modelo::Travas => self.travas.exemplo(&mut self.meio),
                 Modelo::Volume => self.mostrar_volume(false),
             },
+            Aviso::Miniatura(pedido) => {
+                // Na Jam e em outros aparelhos, o que se sabe pode estar velho.
+                self.nucleo.janela_a_vista();
+                let acao = self.miniatura.receber(pedido, &self.meio.cena());
+                self.meio.acoes.extend(acao);
+            }
             Aviso::EmUso(sim) => self.em_uso = sim,
             Aviso::Fim => {}
         }
@@ -694,6 +712,7 @@ impl Palco {
         }
         volta = volta.min(self.menu.passo(meio));
         volta = volta.min(self.widget.passo(meio));
+        self.miniatura.passo(meio);
 
         if meio.visao.fonte == Fonte::Spotify && meio.escolhas.barra.ligado {
             if meio.agora >= self.cutucar_em {

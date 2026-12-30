@@ -300,6 +300,19 @@ impl Default for Ondas {
     }
 }
 
+/// O cartão e os botões que aparecem com o mouse no ícone do app, na barra de tarefas.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct Miniatura {
+    pub ligado: bool,
+}
+
+impl Default for Miniatura {
+    fn default() -> Miniatura {
+        Miniatura { ligado: true }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct Paineis {
@@ -309,6 +322,7 @@ pub struct Paineis {
     pub volume: Volume,
     pub barra: Barra,
     pub ondas: Ondas,
+    pub miniatura: Miniatura,
     /// De 0, sem movimento, a 5, devagar.
     pub velocidade: usize,
     pub curva: usize,
@@ -330,6 +344,7 @@ impl Default for Paineis {
             volume: Volume::default(),
             barra: Barra::default(),
             ondas: Ondas::default(),
+            miniatura: Miniatura::default(),
             velocidade: 2,
             curva: 2,
             respeitar_jogos: true,
@@ -365,6 +380,6 @@ impl Paineis {
 
     /// Algum painel precisa saber na hora quando a música troca.
     pub fn acompanham(&self) -> bool {
-        self.musica.ligado || self.seguir.ligado || self.barra.ligado
+        self.musica.ligado || self.seguir.ligado || self.barra.ligado || self.miniatura.ligado
     }
 }

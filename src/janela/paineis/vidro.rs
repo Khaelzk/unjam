@@ -17,9 +17,9 @@ use windows_sys::Win32::Graphics::Dwm::{
 };
 use windows_sys::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, BeginPaint,
-    BitBlt, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, EndPaint,
-    EnumDisplayMonitors, GetDC, GetMonitorInfoW, HBITMAP, HDC, HMONITOR, MONITORINFO, ReleaseDC,
-    SRCCOPY, SelectObject,
+    BitBlt, CreateBitmap, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
+    DeleteObject, EndPaint, EnumDisplayMonitors, GetDC, GetMonitorInfoW, HBITMAP, HDC, HMONITOR,
+    MONITORINFO, ReleaseDC, SRCCOPY, SelectObject,
 };
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::UI::Controls::{MARGINS, WM_MOUSELEAVE};
@@ -28,15 +28,15 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, GetWindowRect, HWND_TOP,
-    HWND_TOPMOST, IDC_ARROW, IDC_HAND, IsWindow, LWA_ALPHA, LoadCursorW, MA_NOACTIVATE,
-    MONITORINFOF_PRIMARY, RegisterClassW, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_SHOWWINDOW, SetCursor, SetLayeredWindowAttributes, SetWindowPos, ShowWindow, ULW_ALPHA,
-    UpdateLayeredWindow, WM_APP, WM_ERASEBKGND, WM_GETOBJECT, WM_IME_NOTIFY, WM_IME_SETCONTEXT,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_SHOWWINDOW, WM_WINDOWPOSCHANGING,
-    WNDCLASSW, WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP,
+    CreateIconIndirect, CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos,
+    GetWindowRect, HICON, HWND_TOP, HWND_TOPMOST, ICONINFO, IDC_ARROW, IDC_HAND, IsWindow,
+    LWA_ALPHA, LoadCursorW, MA_NOACTIVATE, MONITORINFOF_PRIMARY, RegisterClassW, SW_HIDE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetCursor, SetLayeredWindowAttributes,
+    SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WM_APP, WM_ERASEBKGND, WM_GETOBJECT,
+    WM_IME_NOTIFY, WM_IME_SETCONTEXT, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
+    WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    WM_SETCURSOR, WM_SHOWWINDOW, WM_WINDOWPOSCHANGING, WNDCLASSW, WS_CHILD, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 /// Uma linha de execução pede que a dos painéis olhe de novo.
@@ -234,6 +234,54 @@ impl Papel {
         let volta = saida.viewport_output.get(&id);
         let volta = volta.map_or(Duration::MAX, |v| v.repaint_delay);
         (saida.platform_output.cursor_icon, volta)
+    }
+}
+
+/// Um desenho sem janela, para entregar pronto ao Windows.
+pub struct Estampa(Papel);
+
+impl Estampa {
+    /// Devolve também daqui a quanto tempo o desenho quer ser refeito.
+    pub fn nova(
+        nome: &str,
+        lados: [i32; 2],
+        escala: f32,
+        (ctx, pincel, agora): (&Context, &mut Pincel, f64),
+        desenhar: impl FnMut(&mut Ui),
+    ) -> Option<(Estampa, Duration)> {
+        let mut papel = Papel::novo(lados)?;
+        let entrada = RawInput {
+            viewport_id: ViewportId::from_hash_of(nome),
+            time: Some(agora),
+            ..Default::default()
+        };
+        let (_, volta) = papel.pintar(ctx, pincel, entrada, escala, desenhar);
+        Some((Estampa(papel), volta))
+    }
+
+    /// Um ícone do Windows com este desenho. Quem pede é quem o joga fora.
+    pub fn icone(&mut self) -> HICON {
+        let [l, a] = self.0.lados;
+        for ponto in self.0.pontos() {
+            // Nos ícones, a cor não vem multiplicada pela opacidade.
+            let [b, g, r, opaco] = ponto.to_le_bytes();
+            let inteira = |c: u8| (u32::from(c) * 255 / u32::from(opaco.max(1))).min(255) as u8;
+            *ponto = u32::from_le_bytes([inteira(b), inteira(g), inteira(r), opaco]);
+        }
+        // SAFETY: as imagens vivem durante a chamada, que faz cópias delas.
+        unsafe {
+            let mascara = CreateBitmap(l, a, 1, 1, null());
+            let feitio = ICONINFO {
+                fIcon: 1,
+                xHotspot: 0,
+                yHotspot: 0,
+                hbmMask: mascara,
+                hbmColor: self.0.mapa,
+            };
+            let icone = CreateIconIndirect(&feitio);
+            DeleteObject(mascara);
+            icone
+        }
     }
 }
 
