@@ -190,16 +190,50 @@ impl Papel {
         }
     }
 
+    fn pontos(&mut self) -> &mut [u32] {
+        let [l, a] = self.lados.map(|l| l as usize);
+        // SAFETY: o Windows reservou exatamente esse tanto de pixels, que vivem com `self`.
+        unsafe { std::slice::from_raw_parts_mut(self.pontos, l * a) }
+    }
+
+    /// Em branco, para desenhar.
     fn folha(&mut self, escala: f32) -> Folha<'_> {
         let lados = self.lados.map(|l| l as usize);
-        // SAFETY: o Windows reservou exatamente esse tanto de pixels, que vivem com `self`.
-        let pontos = unsafe { std::slice::from_raw_parts_mut(self.pontos, lados[0] * lados[1]) };
+        let pontos = self.pontos();
         pontos.fill(0);
         Folha {
             pontos,
             lados,
             escala,
         }
+    }
+
+    /// Faz o desenho. Devolve a setinha que ele pede e daqui a quanto tempo quer ser refeito.
+    fn pintar(
+        &mut self,
+        ctx: &Context,
+        pincel: &mut Pincel,
+        mut entrada: RawInput,
+        escala: f32,
+        desenhar: impl FnMut(&mut Ui),
+    ) -> (CursorIcon, Duration) {
+        let id = entrada.viewport_id;
+        let sobre = ViewportInfo {
+            native_pixels_per_point: Some(escala),
+            ..Default::default()
+        };
+        let [l, a] = self.lados.map(|l| l as f32 / escala);
+        entrada.viewports = [(id, sobre)].into_iter().collect();
+        entrada.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(l, a)));
+        entrada.max_texture_side = Some(2048);
+        let mut saida = ctx.run_ui(entrada, desenhar);
+        pincel.receber(&mut saida.textures_delta);
+        let pecas = ctx.tessellate(saida.shapes, saida.pixels_per_point);
+        pincel.pintar(&mut self.folha(escala), &pecas);
+        pincel.largar(&mut saida.textures_delta);
+        let volta = saida.viewport_output.get(&id);
+        let volta = volta.map_or(Duration::MAX, |v| v.repaint_delay);
+        (saida.platform_output.cursor_icon, volta)
     }
 }
 
@@ -549,30 +583,17 @@ impl Vidro {
         let Some(papel) = &mut self.papel else {
             return Duration::MAX;
         };
-        let sobre = ViewportInfo {
-            native_pixels_per_point: Some(self.escala),
-            ..Default::default()
-        };
-        let espaco = Rect::from_min_size(Pos2::ZERO, vec2(l as f32, a as f32) / self.escala);
         let entrada = RawInput {
             viewport_id: self.id,
-            viewports: [(self.id, sobre)].into_iter().collect(),
-            screen_rect: Some(espaco),
-            max_texture_side: Some(2048),
             time: Some(agora),
             events: std::mem::take(&mut self.eventos),
             ..Default::default()
         };
-        let mut saida = ctx.run_ui(entrada, desenhar);
-        pincel.receber(&mut saida.textures_delta);
-        let pecas = ctx.tessellate(saida.shapes, saida.pixels_per_point);
-        pincel.pintar(&mut papel.folha(self.escala), &pecas);
-        pincel.largar(&mut saida.textures_delta);
-        self.setinha = saida.platform_output.cursor_icon;
+        let volta;
+        (self.setinha, volta) = papel.pintar(ctx, pincel, entrada, self.escala, desenhar);
         self.repor();
         self.apontar();
-        let quando = saida.viewport_output.get(&self.id);
-        quando.map_or(Duration::MAX, |v| v.repaint_delay)
+        volta
     }
 
     fn apontar(&self) {
