@@ -1,5 +1,6 @@
 //! O que aparece quando o mouse para no ícone do Unjam na barra de tarefas: um cartão com a música
 //! e, embaixo dele, os botões de voltar, tocar e pular. É o próprio Windows quem mostra os dois.
+//! Com o mouse em cima do cartão, ele mostra a janela inteira, e também pede a imagem dela aqui.
 use super::flutuante::NUNCA;
 use super::musica::{brilho, capa_ou_nota, redondo};
 use super::pecas::quadrado;
@@ -9,7 +10,10 @@ use super::{Acao, Avisar, Aviso, Cena, Meio};
 use crate::janela::tema::{self, Icone, cores, escrever, painel, painel_medio};
 use crate::preferencias::paineis::Fundo;
 use eframe::egui::{Align2, Color32, Painter, Rect, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use std::cell::Cell;
+use std::ptr::null;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
 };
@@ -19,15 +23,16 @@ use windows::Win32::UI::Shell::{
 };
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
-    DWMWA_DISALLOW_PEEK, DWMWA_FORCE_ICONIC_REPRESENTATION, DWMWA_HAS_ICONIC_BITMAP,
-    DwmInvalidateIconicBitmaps, DwmSetIconicThumbnail, DwmSetWindowAttribute,
+    DWM_SIT_DISPLAYFRAME, DWMWA_FORCE_ICONIC_REPRESENTATION, DWMWA_HAS_ICONIC_BITMAP,
+    DwmInvalidateIconicBitmaps, DwmSetIconicLivePreviewBitmap, DwmSetIconicThumbnail,
+    DwmSetWindowAttribute,
 };
 use windows_sys::Win32::UI::Shell::{
     DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, THBN_CLICKED,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, HICON, RegisterWindowMessageW, WM_COMMAND, WM_DWMSENDICONICLIVEPREVIEWBITMAP,
-    WM_DWMSENDICONICTHUMBNAIL,
+    DestroyIcon, HICON, IsIconic, RegisterWindowMessageW, SIZE_MINIMIZED, WINDOWPOS, WM_COMMAND,
+    WM_DWMSENDICONICLIVEPREVIEWBITMAP, WM_DWMSENDICONICTHUMBNAIL, WM_SIZE, WM_WINDOWPOSCHANGING,
 };
 
 /// De quanto em quanto tempo o cartão anda, enquanto está à vista.
@@ -41,6 +46,10 @@ const RAIO: f32 = 8.0;
 const VOLTAR: u32 = 1;
 const TOCAR: u32 = 2;
 const PULAR: u32 = 3;
+/// Para onde o Windows leva as janelas minimizadas.
+const LONGE: i32 = -32000;
+/// Se a pessoa quer o cartão. Sem ele, o Windows cuida da imagem da janela sozinho.
+static LIGADO: AtomicBool = AtomicBool::new(false);
 
 /// O que a barra de tarefas disse à janela do app.
 pub enum Pedido {
@@ -54,18 +63,45 @@ pub enum Pedido {
 /// Escuta esses pedidos, que só chegam à janela do app. Vive na linha de execução dela.
 pub struct Escuta {
     janela: HWND,
-    avisar: *mut Avisar,
+    ouvinte: *mut Ouvinte,
+}
+
+struct Ouvinte {
+    avisar: Avisar,
+    /// A janela como estava ao ser minimizada: depois disso não há mais o que copiar.
+    retrato: Cell<Option<Estampa>>,
+}
+
+impl Ouvinte {
+    /// Entrega ao Windows a imagem da janela inteira.
+    fn mostrar_janela(&self, j: HWND) {
+        // SAFETY: só pergunta como a janela está.
+        let minimizada = unsafe { IsIconic(j) } != 0;
+        let retrato = match minimizada {
+            true => self.retrato.take(),
+            false => Estampa::da_janela(j),
+        };
+        let Some(retrato) = retrato else { return };
+        // SAFETY: a janela é deste programa, e o Windows copia a imagem antes de voltar.
+        unsafe {
+            DwmSetIconicLivePreviewBitmap(j, retrato.mapa(), null(), DWM_SIT_DISPLAYFRAME);
+        }
+        self.retrato.set(minimizada.then_some(retrato));
+    }
 }
 
 impl Escuta {
     pub fn nova(janela: isize, avisar: Avisar) -> Escuta {
         let escuta = Escuta {
             janela: janela as HWND,
-            avisar: Box::into_raw(Box::new(avisar)),
+            ouvinte: Box::into_raw(Box::new(Ouvinte {
+                avisar,
+                retrato: Cell::new(None),
+            })),
         };
-        // SAFETY: a janela é desta linha de execução, e `avisar` só é solto depois do registro
+        // SAFETY: a janela é desta linha de execução, e `ouvinte` só é solto depois do registro
         // ser desfeito, em `drop`.
-        unsafe { SetWindowSubclass(escuta.janela, Some(ouvir), 1, escuta.avisar as usize) };
+        unsafe { SetWindowSubclass(escuta.janela, Some(ouvir), 1, escuta.ouvinte as usize) };
         escuta
     }
 }
@@ -75,7 +111,7 @@ impl Drop for Escuta {
         // SAFETY: desfaz o que foi feito em `nova`; se a janela já se foi, só devolve erro.
         unsafe {
             RemoveWindowSubclass(self.janela, Some(ouvir), 1);
-            drop(Box::from_raw(self.avisar));
+            drop(Box::from_raw(self.ouvinte));
         }
     }
 }
@@ -96,28 +132,46 @@ unsafe extern "system" fn ouvir(
     w: WPARAM,
     l: LPARAM,
     _: usize,
-    avisar: usize,
+    ouvinte: usize,
 ) -> LRESULT {
+    // SAFETY: `ouvinte` vive enquanto a janela é escutada.
+    let ouvinte = unsafe { &*(ouvinte as *const Ouvinte) };
+    let avisar = |pedido| (ouvinte.avisar)(Aviso::Miniatura(pedido));
     let (alto, baixo) = (|v: usize| (v >> 16) & 0xffff, |v: usize| v & 0xffff);
-    let pedido = match aviso {
-        WM_COMMAND if alto(w) == THBN_CLICKED as usize => Pedido::Botao(baixo(w) as u32),
+    match aviso {
+        WM_COMMAND if alto(w) == THBN_CLICKED as usize => {
+            avisar(Pedido::Botao(baixo(w) as u32));
+            return 0;
+        }
         WM_DWMSENDICONICTHUMBNAIL => {
             let l = l as usize;
-            Pedido::Cartao([alto(l) as i32, baixo(l) as i32])
+            avisar(Pedido::Cartao([alto(l) as i32, baixo(l) as i32]));
+            // Do ícone, o mouse costuma subir para o cartão. Pedida só nessa hora, a janela
+            // inteira apareceria em branco por um instante.
+            ouvinte.mostrar_janela(j);
+            return 0;
         }
-        WM_DWMSENDICONICLIVEPREVIEWBITMAP => return 0,
-        outro => {
-            if outro == surgiu() {
-                // SAFETY: `avisar` vive enquanto a janela é escutada.
-                unsafe { (*(avisar as *const Avisar))(Aviso::Miniatura(Pedido::Surgiu)) };
+        WM_DWMSENDICONICLIVEPREVIEWBITMAP => {
+            ouvinte.mostrar_janela(j);
+            return 0;
+        }
+        WM_WINDOWPOSCHANGING if LIGADO.load(Ordering::Relaxed) => {
+            // SAFETY: neste aviso, `l` é o lugar para onde a janela vai.
+            let vai = unsafe { &*(l as *const WINDOWPOS) };
+            // A janela já conta como minimizada, mas ainda tem o tamanho e a imagem de antes.
+            if (vai.x, vai.y) == (LONGE, LONGE)
+                && let Some(retrato) = Estampa::da_janela(j)
+            {
+                ouvinte.retrato.set(Some(retrato));
             }
-            // SAFETY: repassa à janela o que o Windows mandou.
-            return unsafe { DefSubclassProc(j, aviso, w, l) };
         }
-    };
-    // SAFETY: `avisar` vive enquanto a janela é escutada.
-    unsafe { (*(avisar as *const Avisar))(Aviso::Miniatura(pedido)) };
-    0
+        // De volta à tela, o retrato ficou velho.
+        WM_SIZE if w != SIZE_MINIMIZED as usize => ouvinte.retrato.set(None),
+        outro if outro == surgiu() => avisar(Pedido::Surgiu),
+        _ => {}
+    }
+    // SAFETY: repassa à janela o que o Windows mandou.
+    unsafe { DefSubclassProc(j, aviso, w, l) }
 }
 
 /// O que muda nos botões.
@@ -192,6 +246,7 @@ impl Miniatura {
         };
         let janela = janela as HWND;
         let ligado = meio.escolhas.miniatura.ligado;
+        LIGADO.store(ligado, Ordering::Relaxed);
         let tocando = meio.visao.tocando.as_ref();
         // Sem música, a foto da janela diz mais do que um cartão vazio.
         self.mostrar_cartao(janela, ligado && tocando.is_some());
@@ -223,12 +278,7 @@ impl Miniatura {
         }
         (self.com_cartao, self.entregue, self.trocar_em) = (sim, false, NUNCA);
         let valor = i32::from(sim);
-        for qual in [
-            DWMWA_HAS_ICONIC_BITMAP,
-            DWMWA_FORCE_ICONIC_REPRESENTATION,
-            // Com o mouse nos botões, a janela inteira apareceria por cima de tudo.
-            DWMWA_DISALLOW_PEEK,
-        ] {
+        for qual in [DWMWA_HAS_ICONIC_BITMAP, DWMWA_FORCE_ICONIC_REPRESENTATION] {
             // SAFETY: a janela é deste programa, e o valor vive durante a chamada.
             unsafe { DwmSetWindowAttribute(janela, qual as u32, (&raw const valor).cast(), 4) };
         }

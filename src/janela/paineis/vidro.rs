@@ -21,6 +21,7 @@ use windows_sys::Win32::Graphics::Gdi::{
     DeleteObject, EndPaint, EnumDisplayMonitors, GetDC, GetMonitorInfoW, HBITMAP, HDC, HMONITOR,
     MONITORINFO, ReleaseDC, SRCCOPY, SelectObject,
 };
+use windows_sys::Win32::Storage::Xps::{PW_CLIENTONLY, PrintWindow};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::UI::Controls::{MARGINS, WM_MOUSELEAVE};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
@@ -28,15 +29,15 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateIconIndirect, CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos,
-    GetWindowRect, HICON, HWND_TOP, HWND_TOPMOST, ICONINFO, IDC_ARROW, IDC_HAND, IsWindow,
-    LWA_ALPHA, LoadCursorW, MA_NOACTIVATE, MONITORINFOF_PRIMARY, RegisterClassW, SW_HIDE,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetCursor, SetLayeredWindowAttributes,
-    SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WM_APP, WM_ERASEBKGND, WM_GETOBJECT,
-    WM_IME_NOTIFY, WM_IME_SETCONTEXT, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
-    WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP,
-    WM_SETCURSOR, WM_SHOWWINDOW, WM_WINDOWPOSCHANGING, WNDCLASSW, WS_CHILD, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateIconIndirect, CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect,
+    GetCursorPos, GetWindowRect, HICON, HWND_TOP, HWND_TOPMOST, ICONINFO, IDC_ARROW, IDC_HAND,
+    IsWindow, LWA_ALPHA, LoadCursorW, MA_NOACTIVATE, MONITORINFOF_PRIMARY, PW_RENDERFULLCONTENT,
+    RegisterClassW, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetCursor,
+    SetLayeredWindowAttributes, SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WM_APP,
+    WM_ERASEBKGND, WM_GETOBJECT, WM_IME_NOTIFY, WM_IME_SETCONTEXT, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_SETCURSOR, WM_SHOWWINDOW, WM_WINDOWPOSCHANGING, WNDCLASSW, WS_CHILD,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 /// Uma linha de execução pede que a dos painéis olhe de novo.
@@ -257,6 +258,24 @@ impl Estampa {
         };
         let (_, volta) = papel.pintar(ctx, pincel, entrada, escala, desenhar);
         Some((Estampa(papel), volta))
+    }
+
+    /// O que a janela mostra agora, sem a moldura. Minimizada, ela não tem o que copiar.
+    pub fn da_janela(janela: HWND) -> Option<Estampa> {
+        let mut dentro = VAZIO;
+        // SAFETY: `dentro` vive durante a chamada.
+        unsafe { GetClientRect(janela, &mut dentro) };
+        let lados = [dentro.right, dentro.bottom];
+        if lados.contains(&0) {
+            return None;
+        }
+        let mut papel = Papel::novo(lados)?;
+        let como = PW_CLIENTONLY | PW_RENDERFULLCONTENT;
+        // SAFETY: o papel é do tamanho da janela e vive durante a chamada.
+        let deu = unsafe { PrintWindow(janela, papel.mem, como) } != 0;
+        // A cópia vem sem dizer que é opaca.
+        papel.pontos().iter_mut().for_each(|p| *p |= 0xff00_0000);
+        deu.then_some(Estampa(papel))
     }
 
     /// Deixa ver o que está atrás dos quatro cantos. `raio` é em pixels.
