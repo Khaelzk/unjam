@@ -259,6 +259,25 @@ impl Estampa {
         Some((Estampa(papel), volta))
     }
 
+    /// Deixa ver o que está atrás dos quatro cantos. `raio` é em pixels.
+    pub fn arredondar(&mut self, raio: f32) {
+        let [l, a] = self.0.lados.map(|l| l as f32);
+        for (i, ponto) in self.0.pontos().iter_mut().enumerate() {
+            let (x, y) = (i as f32 % l, (i as f32 / l).floor());
+            // Quanto o meio do pixel passa do centro da curva, em cada sentido.
+            let passa = |v: f32, lado: f32| (raio - v - 0.5).max(v + 0.5 - (lado - raio)).max(0.0);
+            let dentro = (raio + 0.5 - passa(x, l).hypot(passa(y, a))).clamp(0.0, 1.0);
+            if dentro < 1.0 {
+                let canais = ponto.to_le_bytes();
+                *ponto = u32::from_le_bytes(canais.map(|c| (f32::from(c) * dentro) as u8));
+            }
+        }
+    }
+
+    pub fn mapa(&self) -> HBITMAP {
+        self.0.mapa
+    }
+
     /// Um ícone do Windows com este desenho. Quem pede é quem o joga fora.
     pub fn icone(&mut self) -> HICON {
         let [l, a] = self.0.lados;

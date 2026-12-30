@@ -1,11 +1,14 @@
-//! Os botões de voltar, tocar e pular que aparecem embaixo da miniatura da janela, quando o mouse
-//! para no ícone do Unjam na barra de tarefas. É o próprio Windows quem os mostra.
+//! O que aparece quando o mouse para no ícone do Unjam na barra de tarefas: um cartão com a música
+//! e, embaixo dele, os botões de voltar, tocar e pular. É o próprio Windows quem mostra os dois.
+use super::flutuante::NUNCA;
+use super::musica::{brilho, capa_ou_nota};
 use super::pecas::quadrado;
 use super::vidro::{Estampa, em_letras, escala_de};
 use super::widget::windows_claro;
 use super::{Acao, Avisar, Aviso, Cena, Meio};
-use crate::janela::tema::{self, Icone};
-use eframe::egui::{Color32, Painter, Rect};
+use crate::janela::tema::{self, Icone, cores, escrever, painel, painel_medio};
+use crate::preferencias::paineis::Fundo;
+use eframe::egui::{Align2, Color32, Painter, Rect, Vec2, pos2};
 use std::sync::OnceLock;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
@@ -15,15 +18,26 @@ use windows::Win32::UI::Shell::{
     THUMBBUTTON, TaskbarList,
 };
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Graphics::Dwm::{
+    DWMWA_DISALLOW_PEEK, DWMWA_FORCE_ICONIC_REPRESENTATION, DWMWA_HAS_ICONIC_BITMAP,
+    DwmInvalidateIconicBitmaps, DwmSetIconicThumbnail, DwmSetWindowAttribute,
+};
 use windows_sys::Win32::UI::Shell::{
     DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, THBN_CLICKED,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, HICON, RegisterWindowMessageW, WM_COMMAND,
+    DestroyIcon, HICON, RegisterWindowMessageW, WM_COMMAND, WM_DWMSENDICONICLIVEPREVIEWBITMAP,
+    WM_DWMSENDICONICTHUMBNAIL,
 };
 
+/// De quanto em quanto tempo o cartão anda, enquanto está à vista.
+const ANDA: f64 = 1.0;
+/// O menor tempo entre um cartão e outro, para a capa que surge aos poucos.
+const DEPRESSA: f64 = 0.1;
 /// Lado dos ícones, em pontos.
 const ICONE: f32 = 16.0;
+/// Os cantos do cartão e os da capa.
+const RAIO: f32 = 8.0;
 const VOLTAR: u32 = 1;
 const TOCAR: u32 = 2;
 const PULAR: u32 = 3;
@@ -33,6 +47,8 @@ pub enum Pedido {
     /// O ícone acabou de surgir nela, sem botões.
     Surgiu,
     Botao(u32),
+    /// Quer um cartão, que caiba nestes pixels.
+    Cartao([i32; 2]),
 }
 
 /// Escuta esses pedidos, que só chegam à janela do app. Vive na linha de execução dela.
@@ -85,6 +101,11 @@ unsafe extern "system" fn ouvir(
     let (alto, baixo) = (|v: usize| (v >> 16) & 0xffff, |v: usize| v & 0xffff);
     let pedido = match aviso {
         WM_COMMAND if alto(w) == THBN_CLICKED as usize => Pedido::Botao(baixo(w) as u32),
+        WM_DWMSENDICONICTHUMBNAIL => {
+            let l = l as usize;
+            Pedido::Cartao([alto(l) as i32, baixo(l) as i32])
+        }
+        WM_DWMSENDICONICLIVEPREVIEWBITMAP => return 0,
         outro => {
             if outro == surgiu() {
                 // SAFETY: `avisar` vive enquanto a janela é escutada.
@@ -116,6 +137,12 @@ pub struct Miniatura {
     /// Os botões como o Windows os conhece. Sem isto, ele ainda não tem nenhum.
     botoes: Option<Jeito>,
     tentar: bool,
+    /// O cartão está no lugar da foto da janela.
+    com_cartao: bool,
+    pediu: Option<[i32; 2]>,
+    /// O Windows guarda o último cartão até alguém dizer que mudou.
+    entregue: bool,
+    trocar_em: f64,
 }
 
 impl Miniatura {
@@ -131,6 +158,10 @@ impl Miniatura {
             barra: barra.ok(),
             botoes: None,
             tentar: true,
+            com_cartao: false,
+            pediu: None,
+            entregue: false,
+            trocar_em: NUNCA,
         }
     }
 
@@ -138,6 +169,7 @@ impl Miniatura {
     pub fn receber(&mut self, pedido: Pedido, cena: &Cena) -> Option<Acao> {
         match pedido {
             Pedido::Surgiu => (self.botoes, self.tentar) = (None, true),
+            Pedido::Cartao(lados) => self.pediu = Some(lados).filter(|[l, a]| *l > 0 && *a > 0),
             Pedido::Botao(VOLTAR) => return Some(Acao::Voltar),
             Pedido::Botao(TOCAR) => return Some(Acao::Tocar(!cena.toca())),
             Pedido::Botao(PULAR) => return Some(Acao::Pular),
@@ -146,16 +178,84 @@ impl Miniatura {
         None
     }
 
-    /// Algo mudou: os botões podem ter ficado velhos.
+    /// O desenho mudou.
     pub fn refazer(&mut self) {
         self.tentar = true;
+        if self.entregue {
+            self.trocar_em = 0.0;
+        }
     }
 
-    pub fn passo(&mut self, meio: &mut Meio) {
-        if let Some(janela) = self.janela
-            && std::mem::take(&mut self.tentar)
+    pub fn passo(&mut self, meio: &mut Meio) -> f64 {
+        let Some(janela) = self.janela else {
+            return NUNCA;
+        };
+        let janela = janela as HWND;
+        let ligado = meio.escolhas.miniatura.ligado;
+        let tocando = meio.visao.tocando.as_ref();
+        // Sem música, a foto da janela diz mais do que um cartão vazio.
+        self.mostrar_cartao(janela, ligado && tocando.is_some());
+        if let Some(url) = tocando
+            .and_then(|t| t.faixa.capa.as_deref())
+            .filter(|_| ligado)
         {
-            self.vestir_botoes(janela as HWND, meio);
+            // Pede a capa antes, para o cartão já nascer com ela.
+            meio.capas.borroes(url);
+        }
+        if std::mem::take(&mut self.tentar) || self.pediu.is_some() {
+            self.vestir_botoes(janela, meio);
+        }
+        if let Some(lados) = self.pediu.take().filter(|_| self.com_cartao) {
+            let volta = self.entregar(janela, lados, meio);
+            self.trocar_em = meio.agora + volta;
+        }
+        if meio.agora >= self.trocar_em {
+            (self.trocar_em, self.entregue) = (NUNCA, false);
+            // SAFETY: a janela é deste programa. Se o cartão está à vista, o Windows pede outro.
+            unsafe { DwmInvalidateIconicBitmaps(janela) };
+        }
+        self.trocar_em
+    }
+
+    fn mostrar_cartao(&mut self, janela: HWND, sim: bool) {
+        if self.com_cartao == sim {
+            return;
+        }
+        (self.com_cartao, self.entregue, self.trocar_em) = (sim, false, NUNCA);
+        let valor = i32::from(sim);
+        for qual in [
+            DWMWA_HAS_ICONIC_BITMAP,
+            DWMWA_FORCE_ICONIC_REPRESENTATION,
+            // Com o mouse nos botões, a janela inteira apareceria por cima de tudo.
+            DWMWA_DISALLOW_PEEK,
+        ] {
+            // SAFETY: a janela é deste programa, e o valor vive durante a chamada.
+            unsafe { DwmSetWindowAttribute(janela, qual as u32, (&raw const valor).cast(), 4) };
+        }
+    }
+
+    /// Desenha o cartão e devolve daqui a quantos segundos ele fica velho.
+    fn entregar(&mut self, janela: HWND, lados: [i32; 2], meio: &mut Meio) -> f64 {
+        let escala = escala_de(janela);
+        let p = meio.partes();
+        let feito = Estampa::nova(
+            "Unjam: miniatura",
+            lados,
+            escala,
+            (p.ctx, p.pincel, p.agora),
+            |ui| cartao(ui.painter(), ui.max_rect(), &p.cena),
+        );
+        let Some((mut cartao, volta)) = feito else {
+            return NUNCA;
+        };
+        cartao.arredondar(RAIO * escala);
+        // SAFETY: a janela é deste programa, e o Windows copia a imagem antes de voltar.
+        self.entregue = unsafe { DwmSetIconicThumbnail(janela, cartao.mapa(), 0) } >= 0;
+        let volta = volta.as_secs_f64().max(DEPRESSA);
+        if p.cena.toca() {
+            volta.min(ANDA)
+        } else {
+            volta
         }
     }
 
@@ -247,4 +347,49 @@ fn em_icone(meio: &mut Meio, qual: Icone, jeito: Jeito) -> HICON {
         |ui| botao(ui.painter(), ui.max_rect(), qual, tinta, jeito.disco),
     );
     feito.map_or(std::ptr::null_mut(), |(mut icone, _)| icone.icone())
+}
+
+/// O cartão da música, do tamanho que o Windows der.
+fn cartao(p: &Painter, onde: Rect, cena: &Cena) {
+    p.rect_filled(onde, 0.0, cores().painel);
+    let Some(faixa) = cena.faixa() else { return };
+    let borroes = faixa.capa.as_deref().and_then(|u| cena.capas.borroes(u));
+    if let Some(borroes) = borroes {
+        brilho(p, onde, Fundo::BrilhoDaCapa, borroes.map(|b| b.id()));
+    }
+    let folga = 10.0;
+    let trilho = Rect::from_min_max(
+        pos2(onde.left() + folga, onde.bottom() - folga - 4.0),
+        pos2(onde.right() - folga, onde.bottom() - folga),
+    );
+    let lado = trilho.top() - onde.top() - 2.0 * folga + 2.0;
+    let capa = Rect::from_min_size(onde.min + Vec2::splat(folga), Vec2::splat(lado));
+    capa_ou_nota(p, cena, capa, RAIO, lado / 2.0);
+
+    let texto = Rect::from_min_max(
+        pos2(capa.right() + folga, capa.top()),
+        pos2(onde.right() - folga, capa.bottom()),
+    );
+    let (cor, apagado) = (cores().texto, cores().texto.gamma_multiply(0.7));
+    let nome = tema::bloco(p, &faixa.nome, painel_medio(14.0), cor, texto.width(), 2);
+    let artista = 18.0;
+    let topo = texto.center().y - (nome.size().y + artista) / 2.0;
+    let embaixo = topo + nome.size().y + artista / 2.0 + 1.0;
+    p.galley(pos2(texto.left(), topo), nome, cor);
+    escrever(
+        p,
+        pos2(texto.left(), embaixo),
+        Align2::LEFT_CENTER,
+        &faixa.artistas,
+        painel(12.0),
+        apagado,
+        texto.width(),
+    );
+    p.rect_filled(trilho, 2.0, cores().texto.gamma_multiply(0.2));
+    if let Some(parte) = cena.andamento() {
+        // No começo da música já é uma bolinha, e não um risco cortado.
+        let cheio = (parte * trilho.width()).max(trilho.height());
+        let ate = trilho.left() + cheio;
+        p.rect_filled(trilho.with_max_x(ate), 2.0, cena.destaque);
+    }
 }

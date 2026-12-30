@@ -712,7 +712,7 @@ impl Palco {
         }
         volta = volta.min(self.menu.passo(meio));
         volta = volta.min(self.widget.passo(meio));
-        self.miniatura.passo(meio);
+        volta = volta.min(self.miniatura.passo(meio));
 
         if meio.visao.fonte == Fonte::Spotify && meio.escolhas.barra.ligado {
             if meio.agora >= self.cutucar_em {
