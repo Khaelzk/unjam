@@ -58,6 +58,7 @@ impl Tela {
         self.do_volume(ui, &mut mexe, &mut novo);
         self.do_widget(ui, &mut mexe, &mut novo);
         self.das_ondas(ui, &mut mexe, &mut novo);
+        self.da_miniatura(ui, &mut mexe, &mut novo);
         self.de_todos(ui, &mut mexe, &mut novo);
 
         if mexe.mudou {
@@ -442,6 +443,19 @@ impl Tela {
         });
     }
 
+    fn da_miniatura(&self, ui: &mut Ui, mexe: &mut Mexe, tudo: &mut Paineis) {
+        let cena = self.cena(tudo);
+        let desenhar = |ui: &mut Ui| exemplos::miniatura(ui, &self.capas, &self.foto, &cena);
+        let exemplo = Some((exemplos::TAMANHO_DA_MINIATURA, None));
+        let ligado = &mut tudo.miniatura.ligado;
+        let nome = "Mouse no ícone do Unjam";
+        self.cartao_de_ajustes(ui, mexe, nome, exemplo, desenhar, |ui, m| {
+            let explica = "A música e os botões de voltar, tocar e pular, quando o mouse para no \
+                ícone do Unjam na barra de tarefas. Desligado, aparece a janela em miniatura.";
+            m.so_a_chave(ui, explica, ligado);
+        });
+    }
+
     fn de_todos(&self, ui: &mut Ui, mexe: &mut Mexe, tudo: &mut Paineis) {
         let nome = "Todos os painéis";
         self.cartao_de_ajustes(ui, mexe, nome, None, |_| {}, |ui, m| {
@@ -555,6 +569,14 @@ impl Mexe {
         self.interruptor(ui, onde.0, nome, explica, valor);
         self.explicar(ui, onde, nome, explica);
         *valor && self.personalizar(ui, onde.0.with_max_x(onde.0.right() - CHAVE))
+    }
+
+    /// O nome de um cartão que só liga e desliga.
+    fn so_a_chave(&mut self, ui: &Ui, explica: &str, valor: &mut bool) {
+        let nome = self.cartao;
+        let onde = self.escrito(ui, nome, tema::forte(17.0), CHAVE, 56.0);
+        self.interruptor(ui, onde.0, nome, explica, valor);
+        self.explicar(ui, onde, nome, explica);
     }
 
     /// O nome de um cartão que não se desliga.

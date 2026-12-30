@@ -1,14 +1,14 @@
 //! O que aparece quando o mouse para no ícone do Unjam na barra de tarefas: um cartão com a música
 //! e, embaixo dele, os botões de voltar, tocar e pular. É o próprio Windows quem mostra os dois.
 use super::flutuante::NUNCA;
-use super::musica::{brilho, capa_ou_nota};
+use super::musica::{brilho, capa_ou_nota, redondo};
 use super::pecas::quadrado;
 use super::vidro::{Estampa, em_letras, escala_de};
 use super::widget::windows_claro;
 use super::{Acao, Avisar, Aviso, Cena, Meio};
 use crate::janela::tema::{self, Icone, cores, escrever, painel, painel_medio};
 use crate::preferencias::paineis::Fundo;
-use eframe::egui::{Align2, Color32, Painter, Rect, Vec2, pos2};
+use eframe::egui::{Align2, Color32, Painter, Rect, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use std::sync::OnceLock;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
@@ -347,6 +347,37 @@ fn em_icone(meio: &mut Meio, qual: Icone, jeito: Jeito) -> HICON {
         |ui| botao(ui.painter(), ui.max_rect(), qual, tinta, jeito.disco),
     );
     feito.map_or(std::ptr::null_mut(), |(mut icone, _)| icone.icone())
+}
+
+/// Para o exemplo: o cartão com o que o Windows 11 põe em volta dele.
+const CARTAO: Vec2 = vec2(200.0, 108.0);
+const EM_CIMA: f32 = 40.0;
+const DOS_LADOS: f32 = 8.0;
+const BOTAO: f32 = 24.0;
+pub const COM_BOTOES: Vec2 = vec2(CARTAO.x + 2.0 * DOS_LADOS, CARTAO.y + 2.0 * EM_CIMA);
+
+/// O cartão com o nome do app e os botões, como aparece na barra de tarefas.
+pub fn com_botoes(ui: &Ui, cena: &Cena) {
+    let (p, tudo) = (ui.painter(), ui.max_rect());
+    let (cor, atras) = (cores().texto, cores().botao);
+    p.rect_filled(tudo, RAIO, atras);
+    let y = tudo.top() + EM_CIMA / 2.0;
+    let gato = quadrado(pos2(tudo.left() + DOS_LADOS + 8.0, y), 16.0);
+    redondo(p, gato, cena.foto.id());
+    let (nome, ancora) = (pos2(gato.right() + 8.0, y), Align2::LEFT_CENTER);
+    escrever(p, nome, ancora, "Unjam", painel(12.0), cor, 100.0);
+    let onde = Rect::from_center_size(tudo.center(), CARTAO);
+    cartao(p, onde, cena);
+    // Os cantos retos somem debaixo da cor de trás.
+    let borda = Stroke::new(RAIO * 0.45, atras);
+    p.rect_stroke(onde, RAIO, borda, StrokeKind::Outside);
+    let y = tudo.bottom() - EM_CIMA / 2.0;
+    let (tocar, _) = tocar_ou_pausar(cena.toca());
+    for (i, icone) in (0u8..).zip([Icone::Voltar, tocar, Icone::Pular]) {
+        let centro = pos2(tudo.center().x + (f32::from(i) - 1.0) * (BOTAO + 4.0), y);
+        p.rect_filled(quadrado(centro, BOTAO), 4.0, cor.gamma_multiply(0.12));
+        botao(p, quadrado(centro, ICONE), icone, cor, cena.destaque);
+    }
 }
 
 /// O cartão da música, do tamanho que o Windows der.

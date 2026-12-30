@@ -3,7 +3,10 @@
 use super::Cena as Mesma;
 use super::som::{Programa, Retrato};
 use super::widget::{EXEMPLO, Momento};
-use super::{a_seguir, musica as da_musica, ondas as das_ondas, travas as das_travas};
+use super::{
+    a_seguir, miniatura as da_miniatura, musica as da_musica, ondas as das_ondas,
+    travas as das_travas,
+};
 use super::{volume as do_volume, widget as do_widget};
 use crate::janela::capas::Capas;
 use crate::janela::tema::cores;
@@ -14,6 +17,7 @@ use std::time::Duration;
 
 pub const ALTURA_DA_BARRA: f32 = 48.0;
 pub const TAMANHO_DAS_ONDAS: Vec2 = das_ondas::ESPACO;
+pub const TAMANHO_DA_MINIATURA: Vec2 = da_miniatura::COM_BOTOES;
 /// O mesmo canto arredondado que o Windows dá aos de verdade.
 const RAIO: f32 = 8.0;
 
@@ -186,4 +190,10 @@ pub fn ondas(ui: &Ui, capas: &Capas, foto: &TextureHandle, cena: &Cena, o: &Onda
     let barras = alturas(ui, cena, o);
     let base = das_ondas::Base::Embaixo;
     das_ondas::desenhar(ui.painter(), ui.max_rect(), o, &barras, cor, base);
+}
+
+pub fn miniatura(ui: &mut Ui, capas: &Capas, foto: &TextureHandle, cena: &Cena) {
+    let mesma = cena.mesma(capas, foto);
+    moldura(ui, || {});
+    da_miniatura::com_botoes(ui, &mesma);
 }
