@@ -21,7 +21,7 @@ Um player de Spotify para Windows, feito em Rust, com uma fila de Jam que não s
 
 Você precisa do Windows 10 ou 11 (64 bits), de uma conta **Spotify Premium** e do Spotify instalado no PC.
 
-Para atualizar, clique na seta no alto do app. Ele avisa quando sai uma versão nova.
+Para atualizar, clique na seta no alto do app. Ele avisa quando sai uma versão nova. O que mudou em cada uma está nas [novidades](CHANGELOG.md).
 
 ## Seus dados
 
