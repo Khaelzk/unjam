@@ -10,6 +10,7 @@ Um player de Spotify para Windows, feito em Rust, com uma fila de Jam que não s
 - Capa grande e letra que acompanha a música: clique na capa, embaixo à esquerda.
 - “Está ouvindo”: o que as pessoas que você segue ouvem agora. Vem desligado.
 - Teclas de mídia do teclado.
+- Mouse no ícone da barra de tarefas: a capa, a música e os botões de voltar, tocar e pular.
 - Painéis flutuantes iguais aos do FluentFlyout: a música, a próxima, as travas do teclado, o volume com mixer e um widget com ondas na barra de tarefas.
 
 ## Baixar
