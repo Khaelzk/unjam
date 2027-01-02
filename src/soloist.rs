@@ -11,7 +11,7 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::time::{sleep, sleep_until, timeout};
@@ -59,6 +59,18 @@ pub enum Preparo {
     Falhou(String),
 }
 
+/// Até onde ele foi na última vez que tentaram ligá-lo à conta. Em ordem: uma tentativa só avança.
+#[derive(Debug, Clone, Copy, Default, PartialEq, PartialOrd)]
+pub enum Entrada {
+    /// Nenhum Spotify entregou a conta.
+    #[default]
+    NaoChegou,
+    /// A conta chegou, e ele não disse mais nada.
+    Calou,
+    /// O Spotify não deixou ele entrar.
+    Recusada,
+}
+
 /// O que o player está fazendo agora.
 #[derive(Debug, Clone, Default)]
 pub struct Som {
@@ -104,6 +116,7 @@ pub struct Soloist {
     /// Acorda quem espera uma chave ou uma nova tentativa.
     acordar: Notify,
     volume: AtomicU8,
+    entrada: Arc<Mutex<Entrada>>,
 }
 
 /// Por que ele parou.
@@ -127,6 +140,7 @@ impl Soloist {
             chave: Mutex::default(),
             acordar: Notify::new(),
             volume: AtomicU8::new(volume.min(100)),
+            entrada: Arc::default(),
         });
         tokio::spawn(cuidar(soloist.clone()));
         (soloist, ouvir)
@@ -168,6 +182,15 @@ impl Soloist {
     pub fn trocar_chave(&self) {
         let _ = std::fs::remove_file(arquivo_da_chave(&self.pasta));
         self.acordar.notify_one();
+    }
+
+    /// Esquece a tentativa anterior de entrar na conta.
+    pub fn nova_entrada(&self) {
+        *self.entrada.lock().unwrap() = Entrada::default();
+    }
+
+    pub fn entrada(&self) -> Entrada {
+        *self.entrada.lock().unwrap()
     }
 
     pub async fn mandar(&self, comando: &str, extras: Value) -> Result<(), Erro> {
@@ -364,13 +387,31 @@ impl Soloist {
         comando.arg("--cache-dir").arg(pasta.join("guardadas"));
         comando.args(["--cache-size", CACHE_MB, "--ws", "127.0.0.1:0"]);
         comando.args(["--initial-volume", &volume]);
-        let filho = comando
+        // Sem conta, ele só explica no que escreve por que não entrou.
+        let escutar = !self.preparado();
+        let saida = || {
+            if escutar {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            }
+        };
+        if escutar {
+            comando.arg("--verbose");
+        }
+        let mut filho = comando
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdout(saida())
+            .stderr(saida())
             .creation_flags(SEM_JANELA)
             .kill_on_drop(true)
             .spawn()?;
+        if let Some(saida) = filho.stdout.take() {
+            tokio::spawn(escutar_entrada(saida, self.entrada.clone()));
+        }
+        if let Some(saida) = filho.stderr.take() {
+            tokio::spawn(escutar_entrada(saida, self.entrada.clone()));
+        }
         Ok(filho)
     }
 }
@@ -379,6 +420,32 @@ impl Soloist {
 pub fn parece_chave(texto: &str) -> bool {
     let chave = texto.trim();
     (8..=4096).contains(&chave.len()) && chave.chars().all(|c| c.is_ascii_graphic())
+}
+
+/// Lê até ele fechar, mesmo depois de entrar: com a saída cheia, ele travaria. As linhas podem ter
+/// dados da conta, então nenhuma é guardada.
+async fn escutar_entrada(saida: impl AsyncRead + Unpin, entrada: Arc<Mutex<Entrada>>) {
+    let mut linhas = BufReader::new(saida).split(b'\n');
+    while let Ok(Some(linha)) = linhas.next_segment().await {
+        if let Some(nova) = o_que_conta(&String::from_utf8_lossy(&linha)) {
+            let mut entrada = entrada.lock().unwrap();
+            if nova > *entrada {
+                *entrada = nova;
+            }
+        }
+    }
+}
+
+fn o_que_conta(linha: &str) -> Option<Entrada> {
+    const RECUSAS: [&str; 3] = [
+        "Access denied from backend",
+        "session_access_denied",
+        "login failed",
+    ];
+    if RECUSAS.iter().any(|r| linha.contains(r)) {
+        return Some(Entrada::Recusada);
+    }
+    linha.contains("received addUser").then_some(Entrada::Calou)
 }
 
 fn dados(pasta: &Path) -> PathBuf {

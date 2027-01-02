@@ -259,7 +259,8 @@ impl Tela {
 
     fn pedir_conta(&mut self, ui: &mut Ui, dentro: Rect) -> f32 {
         let mut y = titulo(ui, dentro, "Falta ligar à sua conta");
-        let texto = "É só esta vez: o Unjam usa o Spotify deste PC para entrar na sua conta.";
+        let texto = "É só esta vez: o Unjam usa o Spotify deste PC para entrar na sua conta. Até \
+                     lá, quem toca é o Spotify: se ele fechar, a música para.";
         y = dizer(ui, dentro, y, texto, tema::cores().secundario);
         let (canto, topo) = (pos2(dentro.left(), y), Align2::LEFT_TOP);
         let id = Id::unique("ligar-conta");
@@ -269,8 +270,8 @@ impl Tela {
         }
         self.botao_agora_nao(ui, pos2(dentro.right(), ligar.rect.center().y));
         let onde = ligar.rect.bottom() + 10.0;
-        let texto = "Se não der certo, no Spotify clique no ícone de aparelhos, embaixo, e \
-                     escolha “Unjam”.";
+        let texto = "Se não der certo, abra o Spotify no celular, na mesma rede deste PC, toque no \
+                     ícone de aparelhos e escolha “Unjam”.";
         dizer(ui, dentro, onde, texto, tema::cores().secundario) - 8.0
     }
 

@@ -5,7 +5,7 @@ use crate::bastidores;
 use crate::erro::Erro;
 use crate::programa::{Item, Jam};
 use crate::registro::Tipo;
-use crate::soloist::{NOME, Preparo};
+use crate::soloist::{Entrada, NOME, Preparo};
 use crate::spotify::Faixa;
 use std::time::{Duration, Instant};
 use tokio::time::{sleep, timeout};
@@ -66,6 +66,9 @@ impl Nucleo {
         let etapa = self.ocupar("Abrindo o Spotify…")?;
         self.abrir_spotify().await?;
         etapa.mudar("Ligando o Unjam à sua conta…");
+        if let Some(s) = &self.soloist {
+            s.nova_entrada();
+        }
         let ligou = async {
             while self.quadro().preparo != Some(Preparo::Pronto) {
                 sleep(ENTRE_OLHADAS).await;
@@ -87,13 +90,37 @@ impl Nucleo {
             // O Spotify fica aberto e à vista: a pessoa precisa dele para fazer à mão.
             bastidores::mostrar();
             self.quadro().abriu_spotify = false;
-            let texto = "não deu para ligar sozinho. No Spotify, clique no ícone de aparelhos, \
-                         embaixo, à direita, e escolha “Unjam”";
-            return Err(Erro::Programa(texto.into()));
+            let entrada = self.soloist.as_ref().map(|s| s.entrada());
+            return Err(self.contar_por_que_nao_ligou(entrada.unwrap_or_default()));
         }
         self.mudar_fonte(&mut self.quadro(), Fonte::Sozinho);
         self.fechar_spotify().await;
         Ok(())
+    }
+
+    /// O Spotify do PC diz que entregou a conta mesmo quando o player não entra nela. O do celular
+    /// entrega por outro caminho, que costuma funcionar.
+    fn contar_por_que_nao_ligou(&self, entrada: Entrada) -> Erro {
+        let (nota, texto) = match entrada {
+            Entrada::NaoChegou => (
+                "a conta não chegou ao player",
+                "o Spotify deste PC não conseguiu ligar o Unjam. Faça pelo Spotify do celular, na \
+                 mesma rede: toque no ícone de aparelhos e escolha “Unjam”",
+            ),
+            Entrada::Calou => (
+                "a conta chegou ao player, mas ele não entrou nela",
+                "o player recebeu a sua conta, mas não entrou. Faça pelo Spotify do celular, na \
+                 mesma rede: toque no ícone de aparelhos e escolha “Unjam”",
+            ),
+            Entrada::Recusada => (
+                "o Spotify recusou a entrada do player",
+                "o Spotify não deixou o Unjam entrar. Veja se a chave do player foi criada nesta \
+                 mesma conta",
+            ),
+        };
+        let nota = format!("ligar o Unjam à conta: {nota}");
+        self.registro.anotar(Tipo::Erro, nota);
+        Erro::Programa(texto.into())
     }
 
     /// Abre o Spotify por trás, passa a música e a fila para ele e cria a Jam.

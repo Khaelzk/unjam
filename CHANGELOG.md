@@ -6,6 +6,7 @@ Tudo o que mudou em cada versão, da mais nova para a mais antiga.
 
 | Versão | Data | Em uma frase |
 |---|---|---|
+| [1.4.2](#142) | 01/01/2027 | Ajuda quando a conta não liga |
 | [1.4.1](#141) | 30/12/2026 | O cartão do ícone abre a janela de verdade |
 | [1.4.0](#140) | 30/12/2026 | A música e os botões no ícone da barra de tarefas |
 | [1.3.0](#130) | 25/12/2026 | Filtros e gêneros nas playlists |
@@ -16,6 +17,15 @@ Tudo o que mudou em cada versão, da mais nova para a mais antiga.
 | [1.1.1](#111) | 24/12/2026 | A Jam começa sem erro |
 | [1.1.0](#110) | 24/12/2026 | Painéis flutuantes |
 | [1.0.0](#100) | 24/12/2026 | A primeira |
+
+## 1.4.2
+
+*1 de janeiro de 2027 · [baixar](https://github.com/Khaelzk/unjam/releases/tag/v1.4.2) · [ver o código que mudou](https://github.com/Khaelzk/unjam/compare/v1.4.1...v1.4.2)*
+
+**Corrigido**
+
+- **"Falta ligar à sua conta" que não saía do lugar:** às vezes o Spotify do PC diz que ligou o Unjam, mas o player não entra na conta. O Unjam agora conta o que aconteceu e mostra outro caminho: abrir o Spotify no celular, na mesma rede do PC, tocar no ícone de aparelhos e escolher "Unjam".
+- **Música que para ao fechar o Spotify:** o cartão agora avisa que, até ligar a conta, quem toca é o Spotify.
 
 ## 1.4.1
 
